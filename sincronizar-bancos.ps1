@@ -60,8 +60,9 @@ try {
     # do primeiro dia do mes passado ate hoje; o Gestor ignora o que ja entrou
     $de = (Get-Date -Day 1).AddMonths(-1).ToString('yyyy-MM-dd')
     $hoje = (Get-Date).ToString('yyyy-MM-dd')
-    $contas = @(); $total = 0; $falhas = 0
+    $contas = @(); $total = 0; $falhas = 0; $grupo = 0
     foreach ($item in @($cfg.Itens)) {
+        $grupo++
         try {
             $nome = 'Banco'
             try { $x = Chamar 'GET' "$api/items/$item" $null $k; if ($x.connector.name) { $nome = [string]$x.connector.name } } catch { }
@@ -69,27 +70,38 @@ try {
                 if (-not $c) { continue }
                 $rot = $nome; if ($nome -match 'pluggy|^Banco$' -and $c.name) { $rot = [string]$c.name }
                 if ($c.type -eq 'CREDIT') { $rot = "$rot (cartao)"; if (@($contas | Where-Object { $_.conta -eq $rot }).Count -and [string]$c.number -match '(\d{4})$') { $rot = "$rot " + $Matches[1] } }
-                $movs = @(); $q = "?accountId=$($c.id)&dateFrom=$de&dateTo=$hoje"
+                $cartao = $c.type -eq 'CREDIT'
+                # cartao: descobre a fatura de cada compra e busca tambem as parcelas que ainda vao cair
+                $faturas = @{}
+                if ($cartao) { try { foreach ($b in @((Chamar 'GET' "$api/bills?accountId=$($c.id)" $null $k).results)) { if ($b.id -and $b.dueDate) { $faturas[[string]$b.id] = (Dia $b.dueDate).Substring(0, 7) } } } catch { } }
+                $ate = $hoje; if ($cartao) { $ate = (Get-Date).AddMonths(13).ToString('yyyy-MM-dd') }
+                $movs = @(); $q = "?accountId=$($c.id)&dateFrom=$de&dateTo=$ate"
                 for ($n = 0; $q -and $n -lt 40; $n++) {
                     $r = Chamar 'GET' "$api/v2/transactions$q" $null $k
                     foreach ($t in @($r.results)) {
                         if (-not $t) { continue }
                         if ($c.type -ne 'CREDIT' -and $t.status -eq 'PENDING') { continue }
-                        $d = Dia $t.date; if ($d -gt $hoje) { continue }
+                        $cc = $t.creditCardMetadata
+                        $parcela = $cc -and [int]$cc.totalInstallments -gt 1 -and [int]$cc.installmentNumber -ge 1
+                        $d = Dia $t.date; if ($d -gt $hoje -and -not $parcela) { continue }
                         $v = $t.amount; if ($null -ne $t.amountInAccountCurrency) { $v = $t.amountInAccountCurrency }
                         $v = [long][Math]::Round([Math]::Abs([decimal]$v) * 100)
                         if ($t.type -ne 'CREDIT') { $v = -$v }
                         $m = [ordered]@{ id = [string]$t.id; data = $d; desc = [string]$t.description; valor = $v }
                         # compra parcelada no cartao: parcela k de n
-                        $cc = $t.creditCardMetadata
-                        if ($cc -and [int]$cc.totalInstallments -gt 1 -and [int]$cc.installmentNumber -ge 1) { $m.k = [int]$cc.installmentNumber; $m.n = [int]$cc.totalInstallments }
+                        if ($parcela) { $m.k = [int]$cc.installmentNumber; $m.n = [int]$cc.totalInstallments }
+                        if ($cartao) {
+                            if ($t.status -eq 'PENDING') { $m.s = 'A' } elseif ($t.status -eq 'POSTED') { $m.s = 'F' }
+                            if ($cc.billId -and $faturas.ContainsKey([string]$cc.billId)) { $m.f = $faturas[[string]$cc.billId] }
+                            if ($d -gt $hoje) { $m.fut = 1 }
+                        }
                         $movs += [pscustomobject]$m
                     }
                     $q = $r.next
                 }
-                $total += $movs.Count
-                Write-Host ("  {0}: {1} movimentacoes" -f $rot, $movs.Count)
-                $info = [ordered]@{ conta = $rot; tipo = [string]$c.type; itens = @($movs) }
+                $total += @($movs | Where-Object { -not $_.fut }).Count
+                Write-Host ("  {0}: {1} movimentacoes" -f $rot, @($movs | Where-Object { -not $_.fut }).Count)
+                $info = [ordered]@{ conta = $rot; grupo = $grupo; tipo = [string]$c.type; itens = @($movs) }
                 if ($c.type -eq 'CREDIT' -and $c.creditData) {
                     if ($c.creditData.balanceDueDate) { $info.vence = [int](Dia $c.creditData.balanceDueDate).Substring(8, 2) }
                     if ($c.creditData.balanceCloseDate) { $info.fecha = [int](Dia $c.creditData.balanceCloseDate).Substring(8, 2) }
