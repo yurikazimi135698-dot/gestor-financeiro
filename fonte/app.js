@@ -48,14 +48,14 @@ function muda(lista, msg) {
   avisa(msg, () => { antes.forEach(a => grava(...a)); render(); });
   return true;
 }
-let tT; function avisa(m, desf) {
-  const t = $('toast'); t.innerHTML = `<span></span>${desf ? '<button id="undo">Desfazer</button>' : ''}`; t.firstChild.textContent = m; t.hidden = false;
+let tT; function avisa(m, desf, rot = 'Desfazer') {
+  const t = $('toast'); t.innerHTML = `<span></span>${desf ? `<button id="undo">${rot}</button>` : ''}`; t.firstChild.textContent = m; t.hidden = false;
   if (desf) $('undo').onclick = () => { t.hidden = true; desf(); };
   clearTimeout(tT); tT = setTimeout(() => t.hidden = true, desf ? 7000 : 5000);
 }
 function status() {
   const s = $('sync'), [c, m] = demo ? ['wait', 'Exemplo'] : fail ? ['off', 'Sem salvar'] : !live ? ['wait', 'Carregando'] : pend.size ? ['wait', 'Salvando'] : erroSalvar ? ['off', 'Não salvou'] : ['', 'Salvo'];
-  s.className = 'sync ' + c; if (s.textContent !== m) s.textContent = m;
+  s.className = 'sync ' + c; if (s.textContent !== m) s.textContent = m; estado();
 }
 function nota() {
   $('note').innerHTML = demo ? `<span class="sp">Você está vendo dados de exemplo. Nada aqui é salvo.</span><button class="btn" data-a="sairdemo">Sair do exemplo</button>` : fail ? `<span class="sp">${esc(fail)}</span>${L.size + E.size ? '' : '<button class="btn" data-a="demo">Ver com exemplo</button>'}` : '';
@@ -216,9 +216,12 @@ const cab = t => `<div class="hd"><h2 id="dt">${t}</h2><button type="button" cla
 const mny = (id, v, cls = '') => `<input class="fld money ${cls}" id="${id}" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" value="${v ? esc(brl(v)) : ''}">`;
 const fv = n => dlg.querySelector(`[name=${n}]:checked`)?.value;
 function abre(f, html, vals) {
-  F = f; dlg.innerHTML = `<form novalidate>${html}</form>`; if (!dlg.open) dlg.showModal();
+  F = { ...f, f0: f, nid: novoId(), base: new Map() };
+  F.doc0 = f.t === 'lanc' ? f.key && L.get(f.key.split('|')[0]) : f.id && E.get(f.id); F.it0 = f.t === 'lanc' && f.key ? itens(ymI(S.ym) + 24).find(x => x.key === f.key) : null;
+  dlg.innerHTML = `<form novalidate>${html}</form>`; if (!dlg.open) dlg.showModal();
   if (vals) for (const [k, v] of vals) { const e = $(k); if (e) e.type === 'radio' ? e.checked = v : e.value = v; }
-  aoMudar(); dlg.querySelector('[data-foco]')?.focus();
+  aoMudar(); const vc = vals?.find(v => v[0] === 'cat'); if (vc?.[1] && $('cat')) $('cat').value = vc[1];
+  F.mexeu = !!vals; estado(); dlg.querySelector('[data-foco]')?.focus();
 }
 function formLanc(f, vals) {
   const i = f.key ? itens(ymI(S.ym) + 24).find(x => x.key === f.key) : null; if (f.key && !i) return;
@@ -232,7 +235,7 @@ ${opt('tipo', [['saida', 'Saída'], ['entrada', 'Entrada']], d.tipo)}
 <div class="c2"><label><span id="ldata">Vencimento</span><input class="fld" type="date" id="data" value="${d.data}"></label><label>Categoria<select class="fld" id="cat" data-ini="${esc(d.cat)}"></select></label></div>
 <fieldset><legend>Situação</legend><div id="sitw">${opt('pago', [['1', '<span id="s1">Já paguei</span>'], ['0', '<span id="s0">Vou pagar</span>']], ok ? '1' : '0').replaceAll('<span><span', '<span><em style="font-style:normal"').replaceAll('</span></span>', '</em></span>')}</div></fieldset>
 ${f.serie ? `<fieldset><legend>Aplicar em</legend>${opt('esc', [['so', 'Só este mês'], ['prox', 'Este e os próximos']], 'so')}</fieldset>` : `<fieldset><legend>Repetir</legend>${opt('rep', [['nao', 'Não'], ['mes', 'Todo mês'], ['parc', 'Parcelado'], ['ano', 'Todo ano']], d.rep)}</fieldset><label id="nw">Quantas parcelas<input class="fld" id="n" type="number" inputmode="numeric" min="2" max="480" value="${i?.parc ? i.parc[1] : 2}"></label>`}
-<p class="hint" id="hrep"></p><p class="err" id="err" role="alert"></p><div class="ft"><button class="btn p">Salvar</button></div>`, vals);
+<p class="hint" id="hrep"></p><p class="est" id="est" role="status"></p><div class="ft"><button type="button" class="btn" data-a="descarta">Descartar</button><button class="btn p">Fechar</button></div>`, vals);
 }
 function formEmp(f, vals) {
   const l = f.id ? E.get(f.id) : null; if (f.id && !l) return; const prox = diaEm(ymI(ymHoje()) + 1, +hoje().slice(8));
@@ -244,15 +247,15 @@ function formEmp(f, vals) {
 <div class="c2" id="tw"><label>Juros (%)<input class="fld" id="taxa" inputmode="decimal" autocomplete="off" placeholder="1,99" value="${l ? esc(String(+(+l.taxa).toFixed(4)).replace('.', ',')) : ''}"></label><label>Período<select class="fld" id="per"><option value="m">Ao mês</option><option value="a">Ao ano</option></select></label></div>
 <div class="c2"><label id="pw">Valor da parcela${mny('parcela', l?.parcela)}</label><label id="enw">Total de parcelas<input class="fld" id="en" type="number" inputmode="numeric" min="1" max="720" value="${l ? l.n || a.total : ''}"></label></div>
 <div class="c2"><label>Data da 1ª parcela<input class="fld" type="date" id="inicio" value="${l?.inicio || prox}"></label><label>Parcelas já pagas<input class="fld" id="pagas" type="number" inputmode="numeric" min="0" max="720" value="${l ? l.pagas || 0 : 0}"></label></div>
-<p class="prev" id="prev"></p><p class="err" id="err" role="alert"></p><div class="ft"><button class="btn p">Salvar empréstimo</button></div>`, vals);
+<p class="prev" id="prev"></p><p class="est" id="est" role="status"></p><div class="ft"><button type="button" class="btn" data-a="descarta">Descartar</button><button class="btn p">Fechar</button></div>`, vals);
 }
 function formExtra(f, vals) {
   const l = E.get(f.id), a = amortizar(l);
-  abre({ t: 'extra', ...f, saldo: a.saldo }, `${cab('Pagamento extra')}<p class="sub">Abate o saldo devedor de ${esc(l.nome)}. A parcela continua igual e o prazo diminui.</p><label>Valor${mny('xvalor', 0, 'val').replace('<input', '<input data-foco')}</label><label>Data<input class="fld" type="date" id="xdata" value="${hoje()}"></label><p class="prev" id="prev"></p><p class="err" id="err" role="alert"></p><div class="ft"><button class="btn p">Registrar pagamento</button></div>`, vals);
+  abre({ t: 'extra', ...f, saldo: a.saldo }, `${cab('Pagamento extra')}<p class="sub">Abate o saldo devedor de ${esc(l.nome)}. A parcela continua igual e o prazo diminui.</p><label>Valor${mny('xvalor', 0, 'val').replace('<input', '<input data-foco')}</label><label>Data<input class="fld" type="date" id="xdata" value="${hoje()}"></label><p class="prev" id="prev"></p><p class="est" id="est" role="status"></p><div class="ft"><button type="button" class="btn" data-a="descarta">Descartar</button><button class="btn p">Fechar</button></div>`, vals);
 }
 function lerEmp() {
   const calc = fv('calc'), valor = cents($('evalor').value), inicio = $('inicio').value, pagas = Math.max(0, Math.floor(+$('pagas').value || 0)), n = Math.floor(+$('en').value || 0); let taxa = nTaxa($('taxa').value), parcela = cents($('parcela').value);
-  const cur = F.id && E.get(F.id), extras = cur?.extras || [], falta = m => ({ falta: m });
+  const cur = F.doc0, extras = cur?.extras || [], falta = m => ({ falta: m });
   if (!valor) return falta('Informe o valor do empréstimo.'); if (!/^\d{4}-\d\d-\d\d$/.test(inicio) || inicio < '1990' || inicio > '2100') return falta('Confira a data da 1ª parcela.');
   if (calc !== 'juros') { if ($('taxa').value.trim() === '' || !(taxa >= 0 && taxa <= 1000)) return falta('Informe os juros. Se não tiver, use 0.'); if ($('per').value === 'a') taxa = ((1 + taxa / 100) ** (1 / 12) - 1) * 100; }
   if (calc !== 'prazo' && !(n >= 1 && n <= 720)) return falta('Informe o total de parcelas, de 1 a 720.');
@@ -265,7 +268,7 @@ function lerEmp() {
   return { l, a };
 }
 function aoMudar(alvo) {
-  if (!F) return; if (alvo) $('err').textContent = '';
+  if (!F) return;
   if (F.t === 'lanc') {
     const en = fv('tipo') === 'entrada', c = $('cat'), at = c.value || c.dataset.ini, cs = Object.keys(en ? CE : CS);
     if (c.dataset.t !== fv('tipo')) { c.innerHTML = cs.map(k => `<option>${k}</option>`).join(''); c.value = cs.includes(at) ? at : en ? 'Salário' : 'Outros'; c.dataset.t = fv('tipo'); if (c.dataset.r) { c.value = c.dataset.r; delete c.dataset.r; } }
@@ -282,45 +285,68 @@ function aoMudar(alvo) {
     if (alvo?.id === 'inicio' && F.auto && alvo.value > '1990') { const h = hoje(), d = ymI(h) - ymI(alvo.value) + (h.slice(8) >= alvo.value.slice(8) ? 1 : 0); $('pagas').value = Math.max(0, d); }
     const r = lerEmp(); $('prev').textContent = r.falta || `${r.a.total} parcelas de ${brl(r.l.parcela)}${c === 'juros' ? `, juros de ${r.l.taxa.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% ao mês` : ''}. ${r.a.faltam ? `Faltam ${tempo(r.a.faltam)}, até ${mesC(r.a.fim)}.` : 'Já quitado.'} Juros no total: ${brl(r.a.juros)}.`;
   } else if (F.t === 'extra') {
-    const l = E.get(F.id), v = cents($('xvalor').value), a = amortizar(l), b = v && v <= F.saldo && amortizar({ ...l, extras: [...(l.extras || []), { apos: a.pagas, valor: v }] });
+    const l = F.doc0, v = cents($('xvalor').value), a = amortizar(l), b = v && v <= F.saldo && amortizar({ ...l, extras: [...(l.extras || []), { apos: a.pagas, valor: v }] });
     $('prev').textContent = !v ? 'Digite o valor para ver o novo prazo.' : !b ? `O saldo devedor é ${brl(F.saldo)}.` : b.faltam ? `Novo prazo: faltam ${tempo(b.faltam)}, até ${mesC(b.fim)}. Economia de ${brl(Math.max(0, a.juros - b.juros))} em juros.` : 'Esse valor quita o empréstimo.';
   }
 }
-function salvar() {
-  const er = (m, id) => { $('err').textContent = m; $(id)?.focus(); };
+// lê o formulário e devolve o que gravar, ou o que falta
+function monta() {
+  const ok = d => /^\d{4}-\d\d-\d\d$/.test(d) && d > '1990' && d < '2100';
   if (F.t === 'lanc') {
-    const v = { tipo: fv('tipo'), desc: $('desc').value.trim(), valor: cents($('valor').value), data: $('data').value, cat: $('cat').value }, pago = fv('pago') === '1';
-    if (!v.valor) return er('Informe o valor.', 'valor'); if (!v.desc) return er('Escreva uma descrição.', 'desc'); if (!/^\d{4}-\d\d-\d\d$/.test(v.data) || v.data < '1990' || v.data > '2100') return er('Confira a data.', 'data');
-    const vm = v.data.slice(0, 7); let ch, sel;
+    const v = { tipo: fv('tipo'), desc: $('desc').value.trim() || $('cat').value, valor: cents($('valor').value), data: $('data').value, cat: $('cat').value }, pago = fv('pago') === '1';
+    if (!v.valor) return { falta: 'Falta o valor.' }; if (!ok(v.data)) return { falta: 'Confira a data.' };
+    const vm = v.data.slice(0, 7), fim = (ch, sel) => ({ ch, ir: 'lancamentos', st: { ym: vm, sel, f: 'todos', cat: '', q: '' }, msg: F.key ? 'Lançamento atualizado' : 'Lançado em ' + mes(vm) });
     if (!F.serie) {
-      const rep = fv('rep'), n = Math.floor(+$('n').value); if (rep === 'parc' && !(n >= 2 && n <= 480)) return er('Use de 2 a 480 parcelas.', 'n');
-      const id = F.key ? F.key.split('|')[0] : novoId(); ch = [['lancamentos', id, { ...v, rep, ...(rep === 'parc' ? { n } : {}), m: { [vm]: { pago } } }]]; sel = id + '|' + vm;
-    } else {
-      const [id, slot] = F.key.split('|'), d = L.get(id), it = itens(ymI(slot) + 24).find(x => x.key === F.key), k = it.k, m = d.m || {};
-      if (fv('esc') === 'so') { ch = [['lancamentos', id, { ...d, m: { ...m, [slot]: { ...v, pago } } }]]; sel = F.key; }
-      else {
-        const mv = ymI(vm) - ymI(slot), nm = {}, om = {};
-        for (const [s, o] of Object.entries(m)) if (s >= slot) nm[iYm(ymI(s) + mv)] = { pago: !!o.pago, ...(o.skip ? { skip: true } : {}) }; else om[s] = o;
-        nm[vm] = { pago }; const nd = { ...v, rep: d.rep, m: nm }; if (v.data === it.data) nd.dia = d.dia || +d.data.slice(8); if (d.fim) nd.fim = iYm(ymI(d.fim) + mv);
-        if (d.rep === 'parc') { nd.n = d.n - k + 1; nd.p0 = (d.p0 || 0) + k - 1; }
-        const nid = k === 1 ? id : novoId(); ch = [['lancamentos', nid, nd]]; sel = nid + '|' + vm;
-        if (k > 1) ch.unshift(['lancamentos', id, corta({ ...d, m: om }, slot, k)]);
-      }
+      const rep = fv('rep'), n = Math.floor(+$('n').value); if (rep === 'parc' && !(n >= 2 && n <= 480)) return { falta: 'Use de 2 a 480 parcelas.' };
+      const id = F.key ? F.key.split('|')[0] : F.nid; return fim([['lancamentos', id, { ...v, rep, ...(rep === 'parc' ? { n } : {}), m: { [vm]: { pago } } }]], id + '|' + vm);
     }
-    S.ym = vm; S.sel = sel; S.f = 'todos'; S.cat = S.q = ''; if (muda(ch, F.key ? 'Lançamento atualizado' : `Lançado em ${mes(vm)}`)) { fecha(); if (S.tab !== 'lancamentos') ir('lancamentos'); }
-  } else if (F.t === 'emp') {
-    const nome = $('nome').value.trim(); if (!nome) return er('Dê um nome ao empréstimo.', 'nome'); const r = lerEmp(); if (r.falta) return er(r.falta);
-    const id = F.id || novoId(); S.loan = id; S.extra = 0; if (muda([['emprestimos', id, { nome, ...r.l }]], F.id ? 'Empréstimo atualizado' : 'Empréstimo cadastrado')) { fecha(); ir('emprestimos'); }
-  } else if (F.t === 'extra') {
-    const l = E.get(F.id), v = cents($('xvalor').value), data = $('xdata').value; if (!v) return er('Informe o valor.', 'xvalor'); if (v > F.saldo) return er(`O valor passa do saldo devedor, ${brl(F.saldo)}.`, 'xvalor'); if (!(data > '1990' && data < '2100')) return er('Confira a data.', 'xdata');
-    if (muda([['emprestimos', F.id, { ...l, extras: [...(l.extras || []), { id: novoId(), apos: amortizar(l).pagas, valor: v, data }] }]], 'Pagamento extra registrado')) fecha();
+    const [id, slot] = F.key.split('|'), d = F.doc0, it = F.it0, k = it.k, m = d.m || {};
+    if (fv('esc') === 'so') return fim([['lancamentos', id, { ...d, m: { ...m, [slot]: { ...v, pago } } }]], F.key);
+    const mv = ymI(vm) - ymI(slot), nm = {}, om = {};
+    for (const [s, o] of Object.entries(m)) if (s >= slot) nm[iYm(ymI(s) + mv)] = { pago: !!o.pago, ...(o.skip ? { skip: true } : {}) }; else om[s] = o;
+    nm[vm] = { pago }; const nd = { ...v, rep: d.rep, m: nm }; if (v.data === it.data) nd.dia = d.dia || +d.data.slice(8); if (d.fim) nd.fim = iYm(ymI(d.fim) + mv);
+    if (d.rep === 'parc') { nd.n = d.n - k + 1; nd.p0 = (d.p0 || 0) + k - 1; }
+    const nid = k === 1 ? id : F.nid, ch = [['lancamentos', nid, nd]]; if (k > 1) ch.unshift(['lancamentos', id, corta({ ...d, m: om }, slot, k)]);
+    return fim(ch, nid + '|' + vm);
   }
+  if (F.t === 'emp') { const r = lerEmp(); if (r.falta) return r; const id = F.id || F.nid; return { ch: [['emprestimos', id, { nome: $('nome').value.trim() || 'Empréstimo', ...r.l }]], ir: 'emprestimos', st: { loan: id, extra: 0 }, msg: F.id ? 'Empréstimo atualizado' : 'Empréstimo cadastrado' }; }
+  const l = F.doc0, v = cents($('xvalor').value), data = $('xdata').value;
+  if (!v) return { falta: 'Falta o valor.' }; if (v > F.saldo) return { falta: `O valor passa do saldo devedor, ${brl(F.saldo)}.` }; if (!ok(data)) return { falta: 'Confira a data.' };
+  return { ch: [['emprestimos', F.id, { ...l, extras: [...(l.extras || []), { id: F.nid, apos: amortizar(l).pagas, valor: v, data }] }]], ir: 'emprestimos', st: { loan: F.id }, msg: 'Pagamento extra registrado' };
 }
+// grava sozinho: sempre recalcula a partir de como estava ao abrir, então corrigir não duplica nada
+let tG;
+function gravaForm() {
+  clearTimeout(tG); if (!F || F.t === 'del' || !F.mexeu) return; const r = monta(); F.falta = r.falta || '';
+  if (!r.falta && (demo || live)) {
+    const alvo = new Map(r.ch.map(a => [a[0] + '/' + a[1], a])), J = d => JSON.stringify(d || null);
+    for (const [k, a] of F.base) if (!alvo.has(k)) alvo.set(k, a);
+    let mudou = false;
+    for (const [k, [c, id, d]] of alvo) { const at = col(c).get(id) || null; if (!F.base.has(k)) F.base.set(k, [c, id, at]); if (J(at) !== J(d)) { if (!mudou) erroSalvar = false; mudou = true; grava(c, id, d); } }
+    F.res = r; if (mudou) render();
+  }
+  estado();
+}
+function estado() {
+  const e = $('est'); if (!e || !F) return;
+  const [m, c] = F.falta ? [F.falta + (F.res ? ' Por enquanto vale o último valor gravado.' : ' Assim que preencher, eu gravo.'), 'warn2'] : !F.res ? ['Grava sozinho enquanto você preenche.', ''] : demo ? ['Exemplo: nada é gravado.', ''] : erroSalvar ? ['Não consegui gravar no arquivo.', 'warn2'] : pend.size ? ['Gravando…', ''] : ['Gravado.', 'bom'];
+  e.className = 'est ' + c; if (e.textContent !== m) e.textContent = m;
+}
+const volta = f => { for (const a of f.base.values()) grava(...a); render(); };
+function fecha() {
+  const f = F; gravaForm(); const vals = f?.falta ? [...dlg.querySelectorAll('input,select')].filter(e => e.id).map(e => [e.id, e.type === 'radio' ? e.checked : e.value]) : null;
+  F = null; if (dlg.open) dlg.close(); if (!f || f.t === 'del') return;
+  if (f.res) { Object.assign(S, f.res.st); if (S.tab !== f.res.ir) ir(f.res.ir); else render(); }
+  if (f.falta) avisa((f.res ? 'Ficou o último valor gravado. ' : 'Não gravei. ') + f.falta, () => ({ lanc: formLanc, emp: formEmp, extra: formExtra })[f.t](f.f0, vals), 'Continuar');
+  else if (f.res) avisa(f.res.msg, () => volta(f));
+}
+function descarta() { const f = F; clearTimeout(tG); F = null; dlg.close(); if (f.res) { volta(f); avisa('Alterações descartadas'); } }
 const corta = (d, slot, k) => d.rep === 'parc' ? { ...d, n: k - 1 } : { ...d, fim: iYm(ymI(slot) - 1) };
-const fecha = () => { F = null; dlg.close(); };
-dlg.addEventListener('close', () => F = null);
-dlg.addEventListener('submit', e => { e.preventDefault(); if (F) salvar(); });
-dlg.addEventListener('input', e => { if (e.target.classList.contains('money')) { const c = cents(e.target.value); e.target.value = c ? brl(c) : ''; } aoMudar(e.target); });
+dlg.addEventListener('close', () => { if (F) fecha(); });
+dlg.addEventListener('submit', e => { e.preventDefault(); fecha(); });
+addEventListener('visibilitychange', () => { if (document.hidden) gravaForm(); });
+addEventListener('beforeunload', gravaForm);
+dlg.addEventListener('input', e => { if (e.target.classList.contains('money')) { const c = cents(e.target.value); e.target.value = c ? brl(c) : ''; } aoMudar(e.target); if (F) { F.mexeu = true; clearTimeout(tG); tG = setTimeout(gravaForm, 600); } });
 
 /* ---------- ações ---------- */
 const ir = t => { if (location.hash !== '#' + t) location.hash = t; else render(); };
@@ -347,7 +373,7 @@ const A = {
   parcela(v) { const l = E.get(v), a = amortizar(l); S.loan = v; muda([['emprestimos', v, { ...l, pagas: a.pagas + 1 }]], `Parcela ${a.pagas + 1} de ${a.total} paga`); },
   delemp(v) { muda([['emprestimos', v, null]], 'Empréstimo excluído'); },
   delextra(v, b) { const l = E.get(v); muda([['emprestimos', v, { ...l, extras: l.extras.filter(e => e.id !== b.dataset.e) }]], 'Pagamento extra excluído'); },
-  range(v) { S.range = v; render(); }, ano(v) { S.ano += +v; render(); }, fecha,
+  range(v) { S.range = v; render(); }, ano(v) { S.ano += +v; render(); }, fecha, descarta,
   demo() { real = [L, E]; demo = true; [L, E] = exemplo(); cache = null; S.ym = ymHoje(); S.sel = S.loan = null; render(); },
   sairdemo() { demo = false; [L, E] = real; cache = null; S.sel = S.loan = null; render(); },
 };
@@ -394,7 +420,7 @@ async function liga() {
   }, () => { live = false; clearTimeout(t); off('Perdi a conexão com seus dados. Recarregue a página para continuar.'); });
 }
 const h = window.claude?.hot;
-h?.snapshot?.(() => ({ S: { ...S }, demo, F: F && F.t !== 'del' ? { ...F, vals: [...dlg.querySelectorAll('input,select')].filter(e => e.id).map(e => [e.id, e.type === 'radio' ? e.checked : e.value]) } : null }));
+h?.snapshot?.(() => ({ S: { ...S }, demo, F: F && F.t !== 'del' && !F.res ? { ...F.f0, vals: [...dlg.querySelectorAll('input,select')].filter(e => e.id).map(e => [e.id, e.type === 'radio' ? e.checked : e.value]) } : null }));
 const boot = d => {
   if (d?.S) Object.assign(S, d.S); if (d?.demo) { real = [L, E]; demo = true; [L, E] = exemplo(); }
   rota(); liga();
