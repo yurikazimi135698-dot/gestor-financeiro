@@ -1,0 +1,404 @@
+{
+const $ = id => document.getElementById(id), main = $('main'), dlg = $('dlg');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brl = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const curto = c => { const v = Math.abs(c) / 100, s = c < 0 ? '−' : ''; return s + (v >= 1e6 ? (v / 1e6).toFixed(1).replace('.', ',') + ' mi' : v >= 1e4 ? Math.round(v / 1e3) + ' mil' : v >= 1e3 ? (v / 1e3).toFixed(1).replace('.', ',') + ' mil' : Math.round(v)); };
+const M3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const ML = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const mes = ym => ML[ym.slice(5, 7) - 1] + ' de ' + ym.slice(0, 4), mesC = ym => M3[ym.slice(5, 7) - 1] + '/' + ym.slice(0, 4);
+const dataBR = d => d.split('-').reverse().join('/');
+const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const soma = (a, f) => a.reduce((s, x) => s + (f(x) ? x.valor : 0), 0);
+const P = {
+  casa: 'M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6', raio: 'M13 2L4 14h7l-1 8 9-12h-7z', carrinho: 'M2 3h3l3 12h10l3-8H6M9 20h.01M17 20h.01', carro: 'M4 16v-4l2-6h12l2 6v4zM4 12h16M7 16v3M17 16v3',
+  saude: 'M12 20S3 14.500 3 8.500A4.500 4.500 0 0112 7a4.500 4.500 0 019 1.500C21 14.500 12 20 12 20z', livro: 'M4 5a2 2 0 012-2h14v15H6a2 2 0 00-2 2zM4 20a2 2 0 002 1h14v-3', play: 'M3 5h18v13H3zM10 9l5 2.500-5 2.500zM8 21h8', cartao: 'M3 6h18v13H3zM3 10h18M7 15h4', lazer: 'M8 3h8l-1 8a3 3 0 01-6 0zM12 14v6M8 21h8', sacola: 'M5 8h14l1 13H4zM9 11V7a3 3 0 016 0v4', imposto: 'M6 2h9l4 4v16H6zM14 2v5h5M9 12h6M9 16h6',
+  tag: 'M3 12V3h9l9 9-9 9zM8 8h.01', carteira: 'M4 7h15a1 1 0 011 1v11H5a2 2 0 01-2-2V6a2 2 0 012-2h12v3M16 13h.01', estrela: 'M12 3l2.700 5.700 6.300.800-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.800z', volta: 'M4 9h11a5 5 0 010 10H8M8 5L4 9l4 4', sobe: 'M3 17l6-6 4 4 8-9M15 6h6v6', banco: 'M3 9l9-6 9 6zM5 9v9M10 9v9M14 9v9M19 9v9M3 21h18',
+  ok: 'M5 12l5 5L20 7', mais: 'M12 5v14M5 12h14', esq: 'M15 5l-7 7 7 7', dir: 'M9 5l7 7-7 7', x: 'M6 6l12 12M18 6L6 18', lixo: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6', lapis: 'M4 20l1-5L16 4l4 4L9 19z', baixa: 'M12 4v11M7 11l5 5 5-5M4 20h16', alerta: 'M12 3a9 9 0 100 18 9 9 0 000-18M12 8v5M12 16h.01', cal: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4', graf: 'M4 20V10M10 20V4M16 20v-7M21 20H3', lista: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+};
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const CS = { 'Moradia': 'casa', 'Contas da casa': 'raio', 'Mercado': 'carrinho', 'Transporte': 'carro', 'Saúde': 'saude', 'Educação': 'livro', 'Assinaturas': 'play', 'Cartão de crédito': 'cartao', 'Lazer': 'lazer', 'Compras': 'sacola', 'Impostos': 'imposto', 'Outros': 'tag' };
+const CE = { 'Salário': 'carteira', 'Renda extra': 'estrela', 'Vendas': 'sacola', 'Reembolso': 'volta', 'Rendimentos': 'sobe', 'Outros': 'tag' };
+const icCat = i => ic(i.cat === 'Empréstimos' ? 'banco' : (i.tipo === 'entrada' ? CE : CS)[i.cat] || 'tag');
+const hoje = () => hojeStr(), ymHoje = () => hoje().slice(0, 7);
+
+/* ---------- estado e gravação ---------- */
+const S = { tab: 'lancamentos', ym: ymHoje(), f: 'todos', cat: '', ord: 'data', q: '', sel: null, loan: null, extra: 0, range: 'prox', ano: +hoje().slice(0, 4) };
+let L = new Map(), E = new Map(), db = null, dl = null, live = false, demo = false, fail = '', real = null;
+const col = c => c === 'lancamentos' ? L : E, pend = new Map(), fila = new Map();
+let cache = null;
+function itens(ate) { const h = Math.max(ate, ymI(ymHoje()) + 13); if (!cache || cache.h < h) cache = { h, v: gerar(L, E, h) }; return cache.v; }
+const doMes = ym => itens(ymI(ym) + 4).filter(i => i.ym === ym);
+
+function grava(c, id, d) {
+  if (d) col(c).set(id, d); else col(c).delete(id); cache = null;
+  if (demo || !db) return;
+  const p = c + '/' + id, n = (pend.get(p)?.n || 0) + 1; pend.set(p, { n, d }); status();
+  const ref = db.doc(p), go = () => d ? ref.set(JSON.parse(JSON.stringify(d))) : ref.delete();
+  const job = (fila.get(p) || Promise.resolve()).then(go).catch(e => e?.code === 'unavailable' ? new Promise(r => setTimeout(r, 900)).then(go) : Promise.reject(e));
+  fila.set(p, job.catch(() => {}));
+  job.catch(e => { avisa(e?.code === 'quota_exceeded' ? 'O espaço de dados acabou. Apague itens antigos.' : 'Não consegui salvar esta alteração. Tente de novo.'); erroSalvar = true; })
+    .finally(() => { if (pend.get(p)?.n === n) pend.delete(p); status(); });
+}
+let erroSalvar = false;
+// muda = [[coleção, id, doc|null]…]; guarda o estado anterior para o Desfazer
+function muda(lista, msg) {
+  if (!demo && !live) { avisa(fail || 'Ainda estou carregando seus dados. Tente em alguns segundos.'); return false; }
+  const antes = lista.map(([c, id]) => [c, id, col(c).get(id) || null]);
+  erroSalvar = false; lista.forEach(a => grava(...a)); render();
+  avisa(msg, () => { antes.forEach(a => grava(...a)); render(); });
+  return true;
+}
+let tT; function avisa(m, desf) {
+  const t = $('toast'); t.innerHTML = `<span></span>${desf ? '<button id="undo">Desfazer</button>' : ''}`; t.firstChild.textContent = m; t.hidden = false;
+  if (desf) $('undo').onclick = () => { t.hidden = true; desf(); };
+  clearTimeout(tT); tT = setTimeout(() => t.hidden = true, desf ? 7000 : 5000);
+}
+function status() {
+  const s = $('sync'), [c, m] = demo ? ['wait', 'Exemplo'] : fail ? ['off', 'Sem salvar'] : !live ? ['wait', 'Carregando'] : pend.size ? ['wait', 'Salvando'] : erroSalvar ? ['off', 'Não salvou'] : ['', 'Salvo'];
+  s.className = 'sync ' + c; if (s.textContent !== m) s.textContent = m;
+}
+function nota() {
+  $('note').innerHTML = demo ? `<span class="sp">Você está vendo dados de exemplo. Nada aqui é salvo.</span><button class="btn" data-a="sairdemo">Sair do exemplo</button>` : fail ? `<span class="sp">${esc(fail)}</span>${L.size + E.size ? '' : '<button class="btn" data-a="demo">Ver com exemplo</button>'}` : '';
+}
+
+/* ---------- telas ---------- */
+const TABS = [['lancamentos', 'Lançamentos', 'lista'], ['dashboards', 'Dashboards', 'graf'], ['emprestimos', 'Empréstimos', 'banco']];
+const narrow = matchMedia('(max-width:860px)');
+function render() {
+  const a = document.activeElement, fk = a?.dataset?.k, fid = a?.id, sc = main.querySelector('.list')?.scrollTop, st = main.querySelector('.strip')?.scrollLeft;
+  $('nav').innerHTML = TABS.map(([k, n, i]) => `<a href="#${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${ic(i)}${n}</a>`).join('');
+  $('csv').hidden = !(dl && !demo && L.size + E.size); status(); nota();
+  if (!demo && !live && !fail && !L.size && !E.size) main.innerHTML = '<p class="sub">Carregando seus dados…</p>';
+  else ({ lancamentos: telaLanc, dashboards: telaDash, emprestimos: telaEmp })[S.tab]();
+  if (sc && main.querySelector('.list')) main.querySelector('.list').scrollTop = sc;
+  const s2 = main.querySelector('.strip'); if (s2) { if (st != null) s2.scrollLeft = st; verMes(s2); }
+  if (!dlg.open && (fk || (fid && fid !== 'dlg'))) { const e = fk ? main.querySelector(`[data-k="${CSS.escape(fk)}"]`) : $(fid); e?.focus({ preventScroll: true }); }
+}
+function verMes(s) { const b = s.querySelector('[aria-pressed=true]'); if (b && (b.offsetLeft - s.offsetLeft < s.scrollLeft || b.offsetLeft - s.offsetLeft + b.offsetWidth > s.scrollLeft + s.clientWidth)) s.scrollLeft = b.offsetLeft - s.offsetLeft - s.clientWidth / 2 + b.offsetWidth / 2; }
+
+const inicio = () => `<section class="start"><div><h1>Comece pelo seu salário</h1><p>Depois lance as contas fixas, o que já pagou e o que ainda vai vencer. Cada valor cai no mês certo, inclusive os que se repetem.</p><button class="btn g" data-a="demo">Ver com dados de exemplo</button></div>
+<div class="opts"><button data-a="novo" data-p="salario">${ic('carteira')}Meu salário<small>Entra todo mês</small></button><button data-a="novo" data-p="fixa">${ic('cal')}Conta mensal<small>Aluguel, luz, mensalidade</small></button><button data-a="novo" data-p="pago">${ic('ok')}Algo que já paguei<small>Mercado, farmácia, compras</small></button><button data-a="novoemp">${ic('banco')}Empréstimo<small>Veja quando termina</small></button></div></section>`;
+
+const cena = `<svg class="scene" viewBox="0 0 300 108" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><rect y="88" width="300" height="20" fill="#d9c6b4"/><rect y="88" width="300" height="3" fill="#c5ad97"/><ellipse cx="52" cy="90" rx="26" ry="3" fill="#b39a84"/><path d="M40 66h26l-4 23H44z" fill="#fff"/><path d="M58 66h8l-4 23h-7z" fill="#dcd8f3"/><g fill="none" stroke="#2f7d5c" stroke-width="2.500"><path d="M53 66C52 50 46 42 36 36M53 66c0-18 4-28 14-34M53 66V30"/></g><path d="M36 37c-9-1-12-7-12-12 8 0 13 5 12 12zM66 33c1-9 6-13 14-13 0 8-6 13-14 13zM53 31c-6-6-5-13 0-19 5 6 6 13 0 19zM47 50c-7 2-12-1-15-6 7-2 13 0 15 6z" fill="#3f9a72"/><path d="M112 88h74l5 4h-84z" fill="#8b8ca8"/><path d="M118 50h62a3 3 0 013 3v35h-68V53a3 3 0 013-3z" fill="#1b1d2f"/><path d="M121 55h56v28h-56z" fill="#5546e8"/><path d="M127 77l12-9 9 5 21-12" fill="none" stroke="#fff" stroke-width="2.500"/><path d="M212 88c0-4 6-6 14-6s14 2 14 6z" fill="#1b1d2f"/><path d="M226 83l-8-32 27-19" fill="none" stroke="#1b1d2f" stroke-width="3"/><path d="M238 20l22 17c-6 8-22 4-28-6z" fill="#1b1d2f"/><path d="M236 33l22 6 16 49h-62z" fill="#ffe9a8" opacity=".45"/></svg>`;
+
+function venc(i) {
+  const n = diasEntre(hoje(), i.data);
+  if (i.pago) return dataBR(i.data).slice(0, 5);
+  if (n < 0) return `há ${-n} dia${n < -1 ? 's' : ''}`;
+  return n === 0 ? 'vence hoje' : n === 1 ? 'vence amanhã' : n <= 30 ? `em ${n} dias` : 'vence ' + dataBR(i.data).slice(0, 5);
+}
+const atras = i => !i.pago && i.data < hoje();
+const sit = i => i.pago ? (i.tipo === 'entrada' ? 'Recebido' : 'Pago') : atras(i) ? 'Atrasado' : i.tipo === 'entrada' ? 'A receber' : 'A pagar';
+const FILT = { todos: ['Todos', () => 1], pagar: ['A pagar', i => i.tipo === 'saida' && !i.pago], pagos: ['Pagos', i => i.tipo === 'saida' && i.pago], entradas: ['Entradas', i => i.tipo === 'entrada'] };
+const isS = i => i.tipo === 'saida', isE = i => i.tipo === 'entrada';
+
+function telaLanc() {
+  if (!L.size && !E.size) { main.innerHTML = inicio(); return; }
+  const c = ymI(S.ym), all = itens(Math.max(c + 4, Math.floor(c / 12) * 12 + 11)), y = +S.ym.slice(0, 4), tot = {};
+  for (const i of all) { const t = tot[i.ym] ||= { e: 0, s: 0 }; t[isE(i) ? 'e' : 's'] += i.valor; }
+  const T = k => tot[k] || { e: 0, s: 0 }, m = all.filter(i => i.ym === S.ym), t = T(S.ym), prev = T(iYm(c - 1));
+  const late = all.filter(i => isS(i) && atras(i)), win = [-3, -2, -1, 0, 1, 2, 3].map(d => iYm(c + d)), mx = Math.max(1, ...win.map(k => T(k).s));
+  const ab = m.filter(i => !i.pago).length, dif = t.s - prev.s, sob = t.e - t.s;
+  main.innerHTML = `<div class="top"><button class="ic" data-a="mes" data-v="${iYm(c - 1)}" data-k="ant" aria-label="Mês anterior">${ic('esq')}</button><button class="ic" data-a="mes" data-v="${iYm(c + 1)}" data-k="prox" aria-label="Próximo mês">${ic('dir')}</button>
+<div class="sp"><h1>${mes(S.ym)}</h1><p class="sub">${m.length ? `${m.length} lançamento${m.length > 1 ? 's' : ''}, ${ab ? ab + ' em aberto' : 'tudo em dia'}` : 'Nenhum lançamento neste mês'}</p></div>
+${S.ym !== ymHoje() ? `<button class="btn" data-a="mes" data-v="${ymHoje()}">Mês atual</button>` : ''}<button class="btn p" data-a="novo" data-k="novo">${ic('mais')}Novo lançamento</button></div>
+<div class="months"><div class="yr"><button data-a="mes" data-v="${iYm(c - 12)}" data-k="ya" aria-label="Ano anterior">${ic('esq')}</button><span>${y}</span></div><div class="strip">${M3.map((n, k) => { const q = y + '-' + pad(k + 1), r = T(q), v = r.e - r.s; return `<button class="mo ${q === ymHoje() ? 'now' : ''}" aria-pressed="${q === S.ym}" data-a="mes" data-v="${q}" data-k="m${k}" aria-label="${mes(q)}">${n}<small>${r.e || r.s ? curto(v) : '–'}</small></button>`; }).join('')}</div><div class="yr"><button data-a="mes" data-v="${iYm(c + 12)}" data-k="yp" aria-label="Próximo ano">${ic('dir')}</button></div></div>
+<section class="kpis"><div class="card full late"><div class="kh">Em atraso<span class="bub" style="color:var(--red)">${ic('alerta')}</span></div><div class="num">${brl(soma(late, () => 1))}</div>${late.length ? `<button class="link" data-a="atraso">${late.length} conta${late.length > 1 ? 's' : ''} para acertar</button>` : '<p class="dl">Nenhuma conta vencida</p>'}${cena}</div>
+<div class="card"><div class="kh">Saídas do mês<span class="bub" style="color:var(--v)">${ic('cal')}</span></div><div class="num">${brl(t.s)}</div><p class="dl">${prev.s ? `<b>${dif > 0 ? '↑' : dif < 0 ? '↓' : ''} ${Math.abs(Math.round(dif / prev.s * 100))}%</b> ante ${M3[(c - 1) % 12]}` : 'Sem mês anterior'}</p><div class="mini">${win.map(k => `<div class="${k === S.ym ? 'on' : ''}" data-tip="${esc(mesC(k))}|Saídas ${brl(T(k).s)}"><i style="height:${T(k).s / mx * 74}%"></i><span>${M3[k.slice(5) - 1]}</span></div>`).join('')}</div></div>
+<div class="card"><div class="kh">Sobra do mês<span class="bub" style="color:var(--teal)">${ic('sobe')}</span></div><div class="num" ${sob < 0 ? 'style="color:var(--red)"' : ''}>${brl(sob)}</div><p class="dl">${sob < 0 ? 'Falta dinheiro neste mês' : t.e ? `<b>${Math.round(sob / t.e * 100)}%</b> do que entra` : 'Sem entradas'}</p>${spark(win.map(k => T(k).e - T(k).s))}</div>
+<div class="card full"><div class="kh">Entradas do mês<button class="btn d" data-a="novo" data-p="entrada" style="margin:-6px -4px 0 0;min-height:44px">Lançar entrada</button></div><div class="num">${brl(t.e)}</div><div class="tiles"><div class="tile"><b>${brl(soma(m, i => isE(i) && i.pago))}</b>Já recebi</div><div class="tile on"><b>${brl(soma(m, i => isS(i) && !i.pago))}</b>Falta pagar</div><div class="tile"><b>${brl(soma(m, i => isS(i) && i.pago))}</b>Já paguei</div></div></div></section>
+<div class="filters"><select class="fld" id="fcat" aria-label="Categoria"><option value="">Todas as categorias</option>${[...new Set(m.map(i => i.cat))].sort().map(k => `<option ${k === S.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
+<select class="fld" id="ford" aria-label="Ordem"><option value="data">Por vencimento</option><option value="valor" ${S.ord === 'valor' ? 'selected' : ''}>Maior valor primeiro</option></select><input class="fld" id="fq" type="search" placeholder="Buscar neste mês" aria-label="Buscar neste mês" value="${esc(S.q)}"></div>
+<section class="panel" id="panel"></section>`;
+  painel(m);
+}
+function spark(v) {
+  const a = Math.min(0, ...v), b = Math.max(1, ...v), w = 300, h = 104, X = i => 16 + i * (w - 32) / 6, Y = q => 90 - (q - a) / (b - a) * 74, p = v.map((q, i) => X(i) + ',' + Y(q).toFixed(1));
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="M${p.join('L')}L${X(6)},${h}L${X(0)},${h}Z" fill="#5546e8" opacity=".1"/><path d="M${p.join('L')}" fill="none" stroke="#5546e8" stroke-width="2" vector-effect="non-scaling-stroke"/><path d="M${X(3)},${Y(v[3])}h.01" stroke="#fff" stroke-width="14" stroke-linecap="round" vector-effect="non-scaling-stroke"/><path d="M${X(3)},${Y(v[3])}h.01" stroke="#5546e8" stroke-width="9" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function painel(m = doMes(S.ym)) {
+  const nq = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), base = m.filter(i => (!S.cat || i.cat === S.cat) && (!S.q || nq(i.desc + ' ' + i.cat).includes(nq(S.q))));
+  const v = base.filter(FILT[S.f][1]); if (S.ord === 'valor') v.sort((a, b) => b.valor - a.valor);
+  let s = v.find(i => i.key === S.sel); if (!s && !narrow.matches) s = v.find(i => !i.pago) || v[0];
+  const li = i => `<div class="it ${i === s ? 'sel' : ''}"><button class="chk" data-a="pagar" data-v="${esc(i.key)}" data-k="c${esc(i.key)}" aria-pressed="${i.pago}" ${i.kind === 'extra' ? 'disabled' : ''} aria-label="${isE(i) ? 'Recebido' : 'Pago'}: ${esc(i.desc)}"><i>${ic('ok')}</i></button><button class="open" data-a="sel" data-v="${esc(i.key)}" data-k="o${esc(i.key)}" aria-expanded="${i === s}"><span class="t"><b>${esc(i.desc)}</b><small>${venc(i)}${i.parc ? ` · ${i.parc[0]} de ${i.parc[1]}` : ''}</small></span><span class="pill ${atras(i) ? 'late' : ''}">${sit(i)}</span><span class="vl ${i.tipo === 'entrada' ? 'in' : ''}">${isE(i) ? '+ ' : ''}${brl(i.valor)}</span></button></div>`;
+  const sum = `<div class="sum"><div>Entradas<b>${brl(soma(v, isE))}</b></div><div>Saídas<b>${brl(soma(v, isS))}</b></div><div>Resultado<b>${brl(soma(v, isE) - soma(v, isS))}</b></div></div>`;
+  $('panel').innerHTML = `<div class="tabs">${Object.entries(FILT).map(([k, [n, f]]) => `<button data-a="filtro" data-v="${k}" data-k="f${k}" aria-pressed="${S.f === k}">${n}<em>${base.filter(f).length}</em></button>`).join('')}</div>` +
+    (v.length ? `<div class="split"><div><div class="list">${v.map(i => li(i) + (i === s && narrow.matches ? det(i, m) : '')).join('')}</div>${narrow.matches ? sum : ''}</div>${narrow.matches ? '' : `<div>${s ? det(s, m) : ''}${sum}</div>`}</div>`
+      : `<div class="none"><b>${m.length ? 'Nada com esse filtro' : 'Nenhum lançamento em ' + mes(S.ym)}</b>${m.length ? 'Troque a aba, a categoria ou a busca.' : 'Lance uma conta, uma compra ou uma entrada.'}<br>${m.length ? '' : `<button class="btn w" data-a="novo">${ic('mais')}Novo lançamento</button>`}</div>`);
+  const ls = $('panel').querySelector('.list'), r = ls?.querySelector('.it.sel'); if (r && !narrow.matches) { const y = r.offsetTop - ls.offsetTop; if (y + r.offsetHeight > ls.clientHeight) ls.scrollTop = y - ls.clientHeight / 2; }
+}
+const REP = { nao: 'Uma vez', mes: 'Todo mês', ano: 'Todo ano', emp: 'Empréstimo' };
+function det(i, m) {
+  const ts = soma(m, isS), pc = isS(i) && ts ? Math.round(i.valor / ts * 100) : 0; let extra = '';
+  if (i.rep !== 'nao') {
+    const c = ymI(i.ym), sr = itens(c + 9).filter(x => x.id === i.id && x.kind === i.kind), p = sr.findIndex(x => x.key === i.key), de = Math.max(0, Math.min(p - 3, sr.length - 8)), j = sr.slice(de, de + 8);
+    extra = `<p>Nos outros meses</p><div class="dots">${j.map(x => `<span class="${x.pago ? 'ok' : ''} ${x.key === i.key ? 'cur' : ''}">${mesC(x.ym).replace('/20', '/')}${x.pago ? ' ✓' : ''}</span>`).join('')}</div>`;
+  } else if (pc) extra = `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Peso nas saídas do mês</p><b>${pc}%</b></div><div class="bar"><i style="width:${pc}%"></i></div>`;
+  return `<div class="det"><div class="hd"><span class="bigic">${icCat(i)}</span><div><h2>${esc(i.desc)}</h2><p>${esc(i.cat)}</p></div><span class="pill ${atras(i) ? 'late' : ''}">${sit(i)}</span></div>
+<div class="sq"><div><b>${brl(i.valor)}</b>Valor</div><div><b>${dataBR(i.data).slice(0, 5)}</b>${isE(i) ? 'Entra em' : 'Vencimento'}</div><div><b>${i.parc ? `${i.parc[0]} de ${i.parc[1]}` : REP[i.rep]}</b>${i.parc ? 'Parcela' : 'Repetição'}</div></div>${extra}
+<div class="acts">${i.kind === 'extra' ? '' : `<button class="btn w" data-a="pagar" data-v="${esc(i.key)}" data-k="d">${i.pago ? (isE(i) ? 'Marcar como não recebido' : 'Marcar como não pago') : isE(i) ? 'Marcar como recebido' : 'Marcar como pago'}</button>`}${i.kind === 'lanc' ? `<button class="btn g" data-a="edit" data-v="${esc(i.key)}" data-k="e">${ic('lapis')}Editar</button><button class="ic g" data-a="del" data-v="${esc(i.key)}" data-k="x" aria-label="Excluir">${ic('lixo')}</button>` : `<button class="btn g" data-a="veremp" data-v="${esc(i.id)}" data-k="e">Ver empréstimo</button>`}</div></div>`;
+}
+
+/* ---------- dashboards ---------- */
+let DS = [];
+function telaDash() {
+  if (!L.size && !E.size) { main.innerHTML = inicio(); return; }
+  const h = ymI(ymHoje()), a0 = S.range === 'prox' ? h : S.range === 'ult' ? h - 11 : S.ano * 12, ks = Array.from({ length: 12 }, (_, i) => iYm(a0 + i)), set = new Set(ks);
+  const v = itens(a0 + 12).filter(i => set.has(i.ym)), e = soma(v, isE), s = soma(v, isS); let ac = 0;
+  DS = ks.map(k => { const q = v.filter(i => i.ym === k), en = soma(q, isE), sa = soma(q, isS); ac += en - sa; return { k, e: en, s: sa, ac, prev: k > ymHoje() }; });
+  const usados = DS.filter(d => d.e || d.s).length || 1, media = (e - s) / usados;
+  const grupo = f => { const g = {}; v.filter(isS).forEach(i => g[f(i)] = (g[f(i)] || 0) + i.valor); return Object.entries(g).sort((x, y) => y[1] - x[1]); };
+  const hb = g => { const mx = g[0]?.[1] || 1; return g.length ? `<div class="hb">${g.map(([n, q]) => `<div><div><span>${esc(n)}</span><span>${brl(q)} <small>${Math.round(q / s * 100)}%</small></span></div><div class="bar"><i style="width:${q / mx * 100}%"></i></div></div>`).join('')}</div>` : '<p class="sub" style="margin-top:12px">Nenhuma saída neste período.</p>'; };
+  let cats = grupo(i => i.cat); if (cats.length > 8) cats = [...cats.slice(0, 7), ['Demais categorias', cats.slice(7).reduce((x, y) => x + y[1], 0)]];
+  const per = mesC(ks[0]) + ' a ' + mesC(ks[11]);
+  main.innerHTML = `<div class="top"><div class="sp"><h1>Dashboards</h1><p class="sub">${per}</p></div>${S.range === 'ano' ? `<div class="row"><button class="ic" data-a="ano" data-v="-1" data-k="a-" aria-label="Ano anterior">${ic('esq')}</button><b>${S.ano}</b><button class="ic" data-a="ano" data-v="1" data-k="a+" aria-label="Próximo ano">${ic('dir')}</button></div>` : ''}<div class="seg">${[['ult', 'Últimos 12'], ['prox', 'Próximos 12'], ['ano', 'Por ano']].map(([k, n]) => `<button data-a="range" data-v="${k}" data-k="r${k}" aria-pressed="${S.range === k}">${n}</button>`).join('')}</div></div>
+<section class="k4"><div class="card"><p class="sub">Entradas</p><div class="num">${brl(e)}</div></div><div class="card"><p class="sub">Saídas</p><div class="num">${brl(s)}</div></div><div class="card"><p class="sub">Média por mês</p><div class="num">${brl(Math.round(media))}</div></div><div class="card"><p class="sub">${e >= s ? 'Sobra no período' : 'Falta no período'}</p><div class="num">${brl(Math.abs(e - s))}</div></div></section>
+<section class="card"><div class="row wrap"><h2 class="sp">Entradas e saídas por mês</h2><div class="leg"><span><i style="background:var(--teal)"></i>Entradas</span><span><i style="background:var(--v)"></i>Saídas</span></div></div><svg class="ch" id="c1" role="img" aria-label="Entradas e saídas por mês, valores na tabela abaixo"></svg></section>
+<section class="card" style="margin-top:14px"><h2>${e || s ? (DS[11].ac >= 0 ? `Até ${mesC(ks[11])} você junta ${brl(DS[11].ac)}` : `Até ${mesC(ks[11])} faltam ${brl(-DS[11].ac)}`) : 'Sobra acumulada'}</h2><p class="sub">Soma do que sobra em cada mês do período, sem contar saldo anterior</p><svg class="ch" id="c2" role="img" aria-label="Sobra acumulada por mês, valores na tabela abaixo"></svg>
+<details><summary>Ver números em tabela</summary><div class="scroll"><table><thead><tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>Sobra</th><th>Acumulado</th></tr></thead><tbody>${DS.map(d => `<tr><td>${mesC(d.k)}</td><td>${brl(d.e)}</td><td>${brl(d.s)}</td><td>${brl(d.e - d.s)}</td><td>${brl(d.ac)}</td></tr>`).join('')}</tbody></table></div></details></section>
+<section class="two"><div class="card"><h2>Saídas por categoria</h2>${hb(cats)}</div><div class="card"><h2>Saídas por compromisso</h2>${hb(grupo(i => i.kind !== 'lanc' ? 'Empréstimos' : { mes: 'Contas de todo mês', ano: 'Contas anuais', parc: 'Compras parceladas', nao: 'Gastos avulsos' }[i.rep]))}</div></section>`;
+  graficos();
+}
+const degrau = m => { const p = 10 ** Math.floor(Math.log10(m || 1)), r = m / p; return (r <= 1 ? .25 : r <= 2 ? .5 : r <= 5 ? 1 : 2) * p; };
+function graficos() {
+  const c1 = $('c1'), c2 = $('c2'); if (!c1) return;
+  const W = c1.clientWidth; if (!W) return; const ml = 54, bw = (W - ml - 6) / 12, cx = i => ml + bw * (i + .5), pula = bw < 34 ? 2 : 1;
+  const eixo = (a, b, H) => { const st = degrau(Math.max(b, -a, 100)), lo = Math.floor(a / st) * st, hi = Math.max(Math.ceil(b / st) * st, lo + st), Y = v => H - 28 - (v - lo) / (hi - lo) * (H - 42); let g = ''; for (let t = lo; t <= hi + st / 9; t += st) g += `<line x1="${ml}" x2="${W}" y1="${Y(t)}" y2="${Y(t)}" stroke="${Math.abs(t) < 1 ? '#aaa7c4' : '#e6e4f3'}"/><text x="${ml - 8}" y="${Y(t) + 4}" text-anchor="end">${curto(t)}</text>`; return [Y, g]; };
+  const lab = H => DS.map((d, i) => i % pula ? '' : `<text x="${cx(i)}" y="${H - 6}" text-anchor="middle">${M3[d.k.slice(5) - 1]}</text>`).join('');
+  const hit = (H, f) => DS.map((d, i) => `<rect class="hit" x="${ml + bw * i}" y="0" width="${bw}" height="${H - 26}" fill="transparent" style="cursor:pointer" data-a="irmes" data-v="${d.k}" data-tip="${esc(f(d))}"/>`).join('');
+  { const H = 270, [Y, g] = eixo(0, Math.max(...DS.map(d => Math.max(d.e, d.s))), H), w = Math.min(22, bw * .34), y0 = Y(0), col = (x, v, c) => { const h = y0 - Y(v), r = Math.min(4, h, w / 2); return v ? `<path d="M${x},${y0}V${Y(v) + r}q0,${-r} ${r},${-r}h${w - 2 * r}q${r},0 ${r},${r}V${y0}z" fill="${c}"/>` : ''; };
+    c1.setAttribute('viewBox', `0 0 ${W} ${H}`); c1.style.height = H + 'px';
+    c1.innerHTML = g + DS.map((d, i) => col(cx(i) - w - 1, d.e, '#0e9fb5') + col(cx(i) + 1, d.s, '#5546e8')).join('') + lab(H) + hit(H, d => `${mesC(d.k)}|Entradas ${brl(d.e)}|Saídas ${brl(d.s)}|Sobra ${brl(d.e - d.s)}`); }
+  { const H = 230, [Y, g] = eixo(Math.min(0, ...DS.map(d => d.ac)), Math.max(0, ...DS.map(d => d.ac)), H), p = DS.map((d, i) => cx(i) + ',' + Y(d.ac));
+    c2.setAttribute('viewBox', `0 0 ${W} ${H}`); c2.style.height = H + 'px';
+    c2.innerHTML = g + `<path d="M${p.join('L')}L${cx(11)},${Y(0)}L${cx(0)},${Y(0)}Z" fill="#5546e8" opacity=".1"/><path d="M${p.join('L')}" fill="none" stroke="#5546e8" stroke-width="2" stroke-linejoin="round"/>` + DS.map((d, i) => `<circle cx="${cx(i)}" cy="${Y(d.ac)}" r="4.500" fill="#5546e8" stroke="#fff" stroke-width="2"/>`).join('') + lab(H) + hit(H, d => `${mesC(d.k)}|Acumulado ${brl(d.ac)}`); }
+}
+let lw = 0; const ro = new ResizeObserver(() => { const w = main.clientWidth; if (w && w !== lw) { lw = w; if (S.tab === 'dashboards') graficos(); } }); ro.observe(main);
+narrow.addEventListener('change', render);
+const tip = $('tip');
+addEventListener('pointermove', e => { const t = e.target.closest?.('[data-tip]'); if (!t) { tip.style.opacity = 0; return; } const [a, ...r] = t.dataset.tip.split('|'); tip.innerHTML = `<b>${esc(a)}</b>${r.map(esc).join('<br>')}`; const w = tip.offsetWidth / 2 + 8, y = e.clientY - 14; tip.style.left = Math.max(w, Math.min(innerWidth - w, e.clientX)) + 'px'; tip.style.top = Math.max(tip.offsetHeight + 4, y) + 'px'; tip.style.opacity = 1; });
+
+/* ---------- empréstimos ---------- */
+function telaEmp() {
+  const ls = [...E].map(([id, l]) => ({ id, l, a: amortizar(l) })), topo = `<div class="top"><div class="sp"><h1>Empréstimos</h1><p class="sub">${ls.length ? 'Quanto falta e quando termina' : 'Informe o empréstimo e veja em quanto tempo ele acaba'}</p></div><button class="btn p" data-a="novoemp" data-k="ne">${ic('mais')}Novo empréstimo</button></div>`;
+  if (!ls.length) { main.innerHTML = topo + `<section class="panel"><div class="none"><b>Nenhum empréstimo cadastrado</b>Com o valor, os juros e a parcela, a conta do prazo sai pronta. As parcelas entram sozinhas nos lançamentos de cada mês.<br><button class="btn w" data-a="novoemp">${ic('mais')}Cadastrar empréstimo</button></div></section>`; return; }
+  const ab = ls.filter(x => x.a.faltam > 0), fim = ab.map(x => x.a.fim).sort().pop();
+  let s = ls.find(x => x.id === S.loan) || (narrow.matches ? null : ab[0] || ls[0]);
+  if (!s && ls.length === 1) s = ls[0];
+  const li = x => `<button class="ln ${x === s ? 'sel' : ''}" data-a="selemp" data-v="${esc(x.id)}" data-k="l${esc(x.id)}" aria-expanded="${x === s}"><span class="row"><b>${esc(x.l.nome)}</b><b>${x.a.pct}%</b></span><span class="bar" style="display:block"><i style="width:${x.a.pct}%"></i></span><small>${x.a.faltam ? `Faltam ${tempo(x.a.faltam)}` : 'Quitado'}</small></button>`;
+  main.innerHTML = topo + `<section class="k3"><div class="card"><p class="sub">Ainda devo</p><div class="num">${brl(ab.reduce((q, x) => q + x.a.saldo, 0))}</div></div><div class="card"><p class="sub">Parcelas por mês</p><div class="num">${brl(ab.reduce((q, x) => q + x.a.rows[x.a.pagas].pago, 0))}</div></div><div class="card"><p class="sub">${ab.length ? 'Livre de tudo em' : 'Situação'}</p><div class="num">${ab.length ? mesC(fim) : 'Tudo quitado'}</div></div></section>
+<section class="panel"><div class="split"><div class="list">${ls.map(x => li(x) + (x === s && narrow.matches ? detEmp(x) : '')).join('')}</div>${s && !narrow.matches ? detEmp(s) : ''}</div></section>`;
+}
+function detEmp({ id, l, a }) {
+  const at = a.rows.filter(r => r.k > a.pagas && r.data < hoje()).length, px = a.rows[a.pagas], ult = a.total;
+  const max = Math.max(5000, Math.ceil(l.parcela / 5000) * 5000); S.extra = Math.min(S.extra, max);
+  return `<div class="det"><div class="hd"><span class="bigic">${ic('banco')}</span><div><h2>${esc(l.nome)}</h2><p>${brl(l.valor)} a ${(+l.taxa).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% ao mês</p></div></div>
+${at ? `<p class="warn">${at} parcela${at > 1 ? 's vencidas' : ' vencida'} sem registro de pagamento</p>` : ''}
+<div class="hero"><strong>${a.pct}%</strong><div>${a.faltam ? `Você termina em<b>${tempo(a.faltam)}</b>` : 'Parabéns<b>Empréstimo quitado</b>'}</div></div>
+<div class="bar big" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${a.pct}" aria-label="Tempo do empréstimo já cumprido"><i style="width:${a.pct}%"></i></div><div class="ends"><span>${mesC(l.inicio)}</span><span>${a.pagas} de ${ult} parcelas pagas</span><span>${mesC(a.fim)}</span></div>
+<div class="sq"><div><b>${brl(a.saldo)}</b>Saldo devedor</div><div><b>${brl(px ? px.pago : l.parcela)}</b>Parcela${px ? ' de ' + dataBR(px.data).slice(0, 5) : ''}</div><div><b>${brl(a.juros)}</b>Juros no total</div></div>
+${a.faltam > 1 ? `<div class="sim"><label for="sx"><span>Se eu pagar a mais por mês</span><span id="sxv"></span></label><input type="range" id="sx" min="0" max="${max}" step="${max > 100000 ? 5000 : 1000}" value="${S.extra}" data-v="${esc(id)}"><p id="sxr"></p></div>` : ''}
+${(l.extras || []).length ? `<div class="xs"><b>Pagamentos extras</b>${l.extras.map(e => `<div><span>${dataBR(e.data)}</span><span class="sp">${brl(e.valor)}</span><button data-a="delextra" data-v="${esc(id)}" data-e="${esc(e.id)}" aria-label="Excluir pagamento extra">${ic('x')}</button></div>`).join('')}</div>` : ''}
+<div class="acts">${a.faltam ? `<button class="btn w" data-a="parcela" data-v="${esc(id)}" data-k="pp">Paguei a parcela ${a.pagas + 1}</button><button class="btn g" data-a="extra" data-v="${esc(id)}" data-k="px">Pagamento extra</button>` : ''}<button class="ic g" data-a="editemp" data-v="${esc(id)}" data-k="pe" aria-label="Editar empréstimo">${ic('lapis')}</button><button class="ic g" data-a="delemp" data-v="${esc(id)}" data-k="pd" aria-label="Excluir empréstimo">${ic('lixo')}</button></div></div>`;
+}
+function simula() {
+  const r = $('sx'); if (!r) return; const l = E.get(r.dataset.v), a = amortizar(l), b = amortizar(l, S.extra), n = a.total - b.total;
+  $('sxv').textContent = brl(S.extra); r.setAttribute('aria-valuetext', brl(S.extra));
+  $('sxr').textContent = S.extra ? (n ? `Termina ${tempo(n)} antes, em ${mesC(b.fim)}, e economiza ${brl(a.juros - b.juros)} de juros.` : `Termina no mesmo mês e economiza ${brl(Math.max(0, a.juros - b.juros))} de juros.`) : 'Arraste para ver quanto tempo você ganha.';
+}
+
+/* ---------- formulários ---------- */
+let F = null; // { t, id, key, ... } formulário aberto
+const cents = v => +String(v).replace(/\D/g, '').slice(0, 12) || 0;
+const nTaxa = v => { v = String(v).trim(); return +(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v); };
+const opt = (nm, os, v) => `<div class="opt">${os.map(([k, n]) => `<label><input type="radio" name="${nm}" id="${nm}-${k}" value="${k}" ${k === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
+const cab = t => `<div class="hd"><h2 id="dt">${t}</h2><button type="button" class="ic" data-a="fecha" aria-label="Fechar">${ic('x')}</button></div>`;
+const mny = (id, v, cls = '') => `<input class="fld money ${cls}" id="${id}" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" value="${v ? esc(brl(v)) : ''}">`;
+const fv = n => dlg.querySelector(`[name=${n}]:checked`)?.value;
+function abre(f, html, vals) {
+  F = f; dlg.innerHTML = `<form novalidate>${html}</form>`; if (!dlg.open) dlg.showModal();
+  if (vals) for (const [k, v] of vals) { const e = $(k); if (e) e.type === 'radio' ? e.checked = v : e.value = v; }
+  aoMudar(); dlg.querySelector('[data-foco]')?.focus();
+}
+function formLanc(f, vals) {
+  const i = f.key ? itens(ymI(S.ym) + 24).find(x => x.key === f.key) : null; if (f.key && !i) return;
+  const pre = { salario: { tipo: 'entrada', desc: 'Salário', cat: 'Salário', rep: 'mes' }, fixa: { rep: 'mes' }, pago: {}, entrada: { tipo: 'entrada' } }[f.p] || {};
+  const dt = S.ym === ymHoje() || f.p === 'pago' ? hoje() : S.ym + '-01', d = i || { tipo: 'saida', desc: '', valor: 0, data: dt, cat: '', rep: 'nao', pago: null, ...pre }; f.serie = !!i && i.rep !== 'nao'; f.auto = !i;
+  const ok = d.pago ?? d.data <= hoje();
+  abre({ t: 'lanc', ...f }, `${cab(i ? 'Editar lançamento' : 'Novo lançamento')}
+${opt('tipo', [['saida', 'Saída'], ['entrada', 'Entrada']], d.tipo)}
+<label>Valor <span class="hint" id="hval" hidden>de cada parcela</span>${mny('valor', d.valor, 'val')}</label>
+<label>Descrição<input class="fld" id="desc" maxlength="80" autocomplete="off" value="${esc(d.desc)}" placeholder="Ex.: aluguel" ${d.desc ? '' : 'data-foco'}></label>
+<div class="c2"><label><span id="ldata">Vencimento</span><input class="fld" type="date" id="data" value="${d.data}"></label><label>Categoria<select class="fld" id="cat" data-ini="${esc(d.cat)}"></select></label></div>
+<fieldset><legend>Situação</legend><div id="sitw">${opt('pago', [['1', '<span id="s1">Já paguei</span>'], ['0', '<span id="s0">Vou pagar</span>']], ok ? '1' : '0').replaceAll('<span><span', '<span><em style="font-style:normal"').replaceAll('</span></span>', '</em></span>')}</div></fieldset>
+${f.serie ? `<fieldset><legend>Aplicar em</legend>${opt('esc', [['so', 'Só este mês'], ['prox', 'Este e os próximos']], 'so')}</fieldset>` : `<fieldset><legend>Repetir</legend>${opt('rep', [['nao', 'Não'], ['mes', 'Todo mês'], ['parc', 'Parcelado'], ['ano', 'Todo ano']], d.rep)}</fieldset><label id="nw">Quantas parcelas<input class="fld" id="n" type="number" inputmode="numeric" min="2" max="480" value="${i?.parc ? i.parc[1] : 2}"></label>`}
+<p class="hint" id="hrep"></p><p class="err" id="err" role="alert"></p><div class="ft"><button class="btn p">Salvar</button></div>`, vals);
+}
+function formEmp(f, vals) {
+  const l = f.id ? E.get(f.id) : null; if (f.id && !l) return; const prox = diaEm(ymI(ymHoje()) + 1, +hoje().slice(8));
+  const a = l && amortizar(l);
+  abre({ t: 'emp', ...f, auto: !l }, `${cab(l ? 'Editar empréstimo' : 'Novo empréstimo')}
+<label>Nome<input class="fld" id="nome" maxlength="60" autocomplete="off" placeholder="Ex.: empréstimo do banco" value="${esc(l?.nome)}" data-foco></label>
+<label>Valor que você pegou${mny('evalor', l?.valor, 'val')}</label>
+<fieldset><legend>O que você quer calcular?</legend>${opt('calc', [['prazo', 'O prazo'], ['parcela', 'A parcela'], ['juros', 'Os juros']], l?.calc || 'prazo')}</fieldset>
+<div class="c2" id="tw"><label>Juros (%)<input class="fld" id="taxa" inputmode="decimal" autocomplete="off" placeholder="1,99" value="${l ? esc(String(+(+l.taxa).toFixed(4)).replace('.', ',')) : ''}"></label><label>Período<select class="fld" id="per"><option value="m">Ao mês</option><option value="a">Ao ano</option></select></label></div>
+<div class="c2"><label id="pw">Valor da parcela${mny('parcela', l?.parcela)}</label><label id="enw">Total de parcelas<input class="fld" id="en" type="number" inputmode="numeric" min="1" max="720" value="${l ? l.n || a.total : ''}"></label></div>
+<div class="c2"><label>Data da 1ª parcela<input class="fld" type="date" id="inicio" value="${l?.inicio || prox}"></label><label>Parcelas já pagas<input class="fld" id="pagas" type="number" inputmode="numeric" min="0" max="720" value="${l ? l.pagas || 0 : 0}"></label></div>
+<p class="prev" id="prev"></p><p class="err" id="err" role="alert"></p><div class="ft"><button class="btn p">Salvar empréstimo</button></div>`, vals);
+}
+function formExtra(f, vals) {
+  const l = E.get(f.id), a = amortizar(l);
+  abre({ t: 'extra', ...f, saldo: a.saldo }, `${cab('Pagamento extra')}<p class="sub">Abate o saldo devedor de ${esc(l.nome)}. A parcela continua igual e o prazo diminui.</p><label>Valor${mny('xvalor', 0, 'val').replace('<input', '<input data-foco')}</label><label>Data<input class="fld" type="date" id="xdata" value="${hoje()}"></label><p class="prev" id="prev"></p><p class="err" id="err" role="alert"></p><div class="ft"><button class="btn p">Registrar pagamento</button></div>`, vals);
+}
+function lerEmp() {
+  const calc = fv('calc'), valor = cents($('evalor').value), inicio = $('inicio').value, pagas = Math.max(0, Math.floor(+$('pagas').value || 0)), n = Math.floor(+$('en').value || 0); let taxa = nTaxa($('taxa').value), parcela = cents($('parcela').value);
+  const cur = F.id && E.get(F.id), extras = cur?.extras || [], falta = m => ({ falta: m });
+  if (!valor) return falta('Informe o valor do empréstimo.'); if (!/^\d{4}-\d\d-\d\d$/.test(inicio) || inicio < '1990' || inicio > '2100') return falta('Confira a data da 1ª parcela.');
+  if (calc !== 'juros') { if ($('taxa').value.trim() === '' || !(taxa >= 0 && taxa <= 1000)) return falta('Informe os juros. Se não tiver, use 0.'); if ($('per').value === 'a') taxa = ((1 + taxa / 100) ** (1 / 12) - 1) * 100; }
+  if (calc !== 'prazo' && !(n >= 1 && n <= 720)) return falta('Informe o total de parcelas, de 1 a 720.');
+  if (calc !== 'parcela' && !parcela) return falta('Informe o valor da parcela.');
+  if (calc === 'parcela') parcela = parcelaDe(valor, taxa, n);
+  if (calc === 'juros') { taxa = taxaDe(valor, parcela, n); if (taxa == null) return falta(`${n} parcelas de ${brl(parcela)} não cobrem ${brl(valor)}.`); }
+  const l = { calc, valor, taxa, parcela, inicio, pagas, extras, n: calc === 'prazo' ? null : n }, a = amortizar(l);
+  if (!a.ok) return falta(a.min >= parcela ? `Com esses juros, a parcela precisa passar de ${brl(a.min)} para a dívida diminuir.` : 'Com essa parcela, o prazo passa de 60 anos.');
+  if (pagas > a.total) return falta(`O empréstimo tem ${a.total} parcelas, menos que as já pagas.`);
+  return { l, a };
+}
+function aoMudar(alvo) {
+  if (!F) return; if (alvo) $('err').textContent = '';
+  if (F.t === 'lanc') {
+    const en = fv('tipo') === 'entrada', c = $('cat'), at = c.value || c.dataset.ini, cs = Object.keys(en ? CE : CS);
+    if (c.dataset.t !== fv('tipo')) { c.innerHTML = cs.map(k => `<option>${k}</option>`).join(''); c.value = cs.includes(at) ? at : en ? 'Salário' : 'Outros'; c.dataset.t = fv('tipo'); if (c.dataset.r) { c.value = c.dataset.r; delete c.dataset.r; } }
+    dlg.querySelectorAll('#sitw em').forEach((e, k) => e.textContent = en ? ['Já recebi', 'Vou receber'][k] : ['Já paguei', 'Vou pagar'][k]);
+    $('ldata').textContent = en ? 'Data' : 'Vencimento';
+    if (alvo?.name === 'pago') F.auto = false;
+    if (alvo?.id === 'data' && F.auto && alvo.value) $(alvo.value <= hoje() ? 'pago-1' : 'pago-0').checked = true;
+    const r = fv('rep'), v = cents($('valor').value), n = +$('n')?.value;
+    if ($('nw')) { $('nw').hidden = r !== 'parc'; $('hval').hidden = r !== 'parc'; }
+    $('hrep').textContent = r === 'parc' && v && n > 1 ? `${n} parcelas de ${brl(v)}, total de ${brl(v * n)}.` : r === 'mes' || r === 'ano' ? 'A situação vale só para esta data. As próximas entram em aberto.' : ''; $('hrep').hidden = !$('hrep').textContent;
+  } else if (F.t === 'emp') {
+    const c = fv('calc'); $('tw').hidden = c === 'juros'; $('pw').hidden = c === 'parcela'; $('enw').hidden = c === 'prazo';
+    if (alvo?.id === 'pagas') F.auto = false;
+    if (alvo?.id === 'inicio' && F.auto && alvo.value > '1990') { const h = hoje(), d = ymI(h) - ymI(alvo.value) + (h.slice(8) >= alvo.value.slice(8) ? 1 : 0); $('pagas').value = Math.max(0, d); }
+    const r = lerEmp(); $('prev').textContent = r.falta || `${r.a.total} parcelas de ${brl(r.l.parcela)}${c === 'juros' ? `, juros de ${r.l.taxa.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% ao mês` : ''}. ${r.a.faltam ? `Faltam ${tempo(r.a.faltam)}, até ${mesC(r.a.fim)}.` : 'Já quitado.'} Juros no total: ${brl(r.a.juros)}.`;
+  } else if (F.t === 'extra') {
+    const l = E.get(F.id), v = cents($('xvalor').value), a = amortizar(l), b = v && v <= F.saldo && amortizar({ ...l, extras: [...(l.extras || []), { apos: a.pagas, valor: v }] });
+    $('prev').textContent = !v ? 'Digite o valor para ver o novo prazo.' : !b ? `O saldo devedor é ${brl(F.saldo)}.` : b.faltam ? `Novo prazo: faltam ${tempo(b.faltam)}, até ${mesC(b.fim)}. Economia de ${brl(Math.max(0, a.juros - b.juros))} em juros.` : 'Esse valor quita o empréstimo.';
+  }
+}
+function salvar() {
+  const er = (m, id) => { $('err').textContent = m; $(id)?.focus(); };
+  if (F.t === 'lanc') {
+    const v = { tipo: fv('tipo'), desc: $('desc').value.trim(), valor: cents($('valor').value), data: $('data').value, cat: $('cat').value }, pago = fv('pago') === '1';
+    if (!v.valor) return er('Informe o valor.', 'valor'); if (!v.desc) return er('Escreva uma descrição.', 'desc'); if (!/^\d{4}-\d\d-\d\d$/.test(v.data) || v.data < '1990' || v.data > '2100') return er('Confira a data.', 'data');
+    const vm = v.data.slice(0, 7); let ch, sel;
+    if (!F.serie) {
+      const rep = fv('rep'), n = Math.floor(+$('n').value); if (rep === 'parc' && !(n >= 2 && n <= 480)) return er('Use de 2 a 480 parcelas.', 'n');
+      const id = F.key ? F.key.split('|')[0] : novoId(); ch = [['lancamentos', id, { ...v, rep, ...(rep === 'parc' ? { n } : {}), m: { [vm]: { pago } } }]]; sel = id + '|' + vm;
+    } else {
+      const [id, slot] = F.key.split('|'), d = L.get(id), it = itens(ymI(slot) + 24).find(x => x.key === F.key), k = it.k, m = d.m || {};
+      if (fv('esc') === 'so') { ch = [['lancamentos', id, { ...d, m: { ...m, [slot]: { ...v, pago } } }]]; sel = F.key; }
+      else {
+        const mv = ymI(vm) - ymI(slot), nm = {}, om = {};
+        for (const [s, o] of Object.entries(m)) if (s >= slot) nm[iYm(ymI(s) + mv)] = { pago: !!o.pago, ...(o.skip ? { skip: true } : {}) }; else om[s] = o;
+        nm[vm] = { pago }; const nd = { ...v, rep: d.rep, m: nm }; if (v.data === it.data) nd.dia = d.dia || +d.data.slice(8); if (d.fim) nd.fim = iYm(ymI(d.fim) + mv);
+        if (d.rep === 'parc') { nd.n = d.n - k + 1; nd.p0 = (d.p0 || 0) + k - 1; }
+        const nid = k === 1 ? id : novoId(); ch = [['lancamentos', nid, nd]]; sel = nid + '|' + vm;
+        if (k > 1) ch.unshift(['lancamentos', id, corta({ ...d, m: om }, slot, k)]);
+      }
+    }
+    S.ym = vm; S.sel = sel; S.f = 'todos'; S.cat = S.q = ''; if (muda(ch, F.key ? 'Lançamento atualizado' : `Lançado em ${mes(vm)}`)) { fecha(); if (S.tab !== 'lancamentos') ir('lancamentos'); }
+  } else if (F.t === 'emp') {
+    const nome = $('nome').value.trim(); if (!nome) return er('Dê um nome ao empréstimo.', 'nome'); const r = lerEmp(); if (r.falta) return er(r.falta);
+    const id = F.id || novoId(); S.loan = id; S.extra = 0; if (muda([['emprestimos', id, { nome, ...r.l }]], F.id ? 'Empréstimo atualizado' : 'Empréstimo cadastrado')) { fecha(); ir('emprestimos'); }
+  } else if (F.t === 'extra') {
+    const l = E.get(F.id), v = cents($('xvalor').value), data = $('xdata').value; if (!v) return er('Informe o valor.', 'xvalor'); if (v > F.saldo) return er(`O valor passa do saldo devedor, ${brl(F.saldo)}.`, 'xvalor'); if (!(data > '1990' && data < '2100')) return er('Confira a data.', 'xdata');
+    if (muda([['emprestimos', F.id, { ...l, extras: [...(l.extras || []), { id: novoId(), apos: amortizar(l).pagas, valor: v, data }] }]], 'Pagamento extra registrado')) fecha();
+  }
+}
+const corta = (d, slot, k) => d.rep === 'parc' ? { ...d, n: k - 1 } : { ...d, fim: iYm(ymI(slot) - 1) };
+const fecha = () => { F = null; dlg.close(); };
+dlg.addEventListener('close', () => F = null);
+dlg.addEventListener('submit', e => { e.preventDefault(); if (F) salvar(); });
+dlg.addEventListener('input', e => { if (e.target.classList.contains('money')) { const c = cents(e.target.value); e.target.value = c ? brl(c) : ''; } aoMudar(e.target); });
+
+/* ---------- ações ---------- */
+const ir = t => { if (location.hash !== '#' + t) location.hash = t; else render(); };
+const acha = k => itens(ymI(S.ym) + 24).find(i => i.key === k);
+const A = {
+  mes(v) { S.ym = v; S.sel = null; render(); },
+  irmes(v) { S.ym = v; S.sel = null; ir('lancamentos'); },
+  atraso() { const i = itens(0).find(x => isS(x) && atras(x)); S.ym = i.ym; S.sel = i.key; S.f = 'pagar'; S.cat = S.q = ''; render(); },
+  filtro(v) { S.f = v; S.sel = null; foco(painel); }, sel(v) { S.sel = narrow.matches && S.sel === v ? null : v; foco(painel); },
+  novo(v, b) { formLanc({ p: b.dataset.p }); }, edit(v) { formLanc({ key: v }); },
+  pagar(v) {
+    const i = acha(v); if (!i) return; if (!narrow.matches) S.sel = v;
+    if (i.kind === 'emp') { const l = E.get(i.id), n = i.pago ? i.k - 1 : i.k, q = Math.abs(n - (l.pagas || 0)); muda([['emprestimos', i.id, { ...l, pagas: n }]], q > 1 ? `${q} parcelas ${i.pago ? 'desmarcadas' : 'marcadas como pagas, até a ' + i.k}` : i.pago ? 'Parcela desmarcada' : `Parcela ${i.k} paga`); return; }
+    const d = L.get(i.id), m = d.m || {}; muda([['lancamentos', i.id, { ...d, m: { ...m, [i.slot]: { ...m[i.slot], pago: !i.pago } } }]], `${i.desc}: ${i.pago ? 'em aberto' : isE(i) ? 'recebido' : 'pago'}`);
+  },
+  del(v) {
+    const i = acha(v); if (i.rep === 'nao') { muda([['lancamentos', i.id, null]], 'Lançamento excluído'); return; }
+    abre({ t: 'del', key: v }, `${cab('Excluir ' + esc(i.desc))}<p class="sub">Este lançamento se repete. O que você quer excluir?</p><button type="button" class="btn" data-a="delso" data-v="${esc(v)}">Só ${mes(i.ym)}</button><button type="button" class="btn d" data-a="delprox" data-v="${esc(v)}">${mes(i.ym)} e os próximos</button>`);
+  },
+  delso(v) { const i = acha(v), d = L.get(i.id), m = d.m || {}; if (muda([['lancamentos', i.id, { ...d, m: { ...m, [i.slot]: { skip: true } } }]], 'Excluído de ' + mes(i.ym))) fecha(); },
+  delprox(v) { const i = acha(v), d = L.get(i.id); if (muda([['lancamentos', i.id, i.k === 1 ? null : corta(d, i.slot, i.k)]], 'Excluído deste mês em diante')) fecha(); },
+  veremp(v) { S.loan = v; ir('emprestimos'); }, novoemp() { formEmp({}); }, editemp(v) { formEmp({ id: v }); }, extra(v) { formExtra({ id: v }); },
+  selemp(v) { S.loan = narrow.matches && S.loan === v ? '-' : v; S.extra = 0; render(); },
+  parcela(v) { const l = E.get(v), a = amortizar(l); S.loan = v; muda([['emprestimos', v, { ...l, pagas: a.pagas + 1 }]], `Parcela ${a.pagas + 1} de ${a.total} paga`); },
+  delemp(v) { muda([['emprestimos', v, null]], 'Empréstimo excluído'); },
+  delextra(v, b) { const l = E.get(v); muda([['emprestimos', v, { ...l, extras: l.extras.filter(e => e.id !== b.dataset.e) }]], 'Pagamento extra excluído'); },
+  range(v) { S.range = v; render(); }, ano(v) { S.ano += +v; render(); }, fecha,
+  demo() { real = [L, E]; demo = true; [L, E] = exemplo(); cache = null; S.ym = ymHoje(); S.sel = S.loan = null; render(); },
+  sairdemo() { demo = false; [L, E] = real; cache = null; S.sel = S.loan = null; render(); },
+};
+function foco(f) { const k = document.activeElement?.dataset?.k, sc = main.querySelector('.list')?.scrollTop; f(); if (sc) main.querySelector('.list') && (main.querySelector('.list').scrollTop = sc); if (k) main.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v, b); });
+main.addEventListener('input', e => { if (e.target.id === 'fq') { S.q = e.target.value; painel(); } if (e.target.id === 'sx') { S.extra = +e.target.value; simula(); } });
+main.addEventListener('change', e => { if (e.target.id === 'fcat') { S.cat = e.target.value; painel(); } if (e.target.id === 'ford') { S.ord = e.target.value; painel(); } });
+new MutationObserver(simula).observe(main, { childList: true });
+const rota = () => { const h = location.hash.slice(1), t = TABS.some(x => x[0] === h) ? h : 'lancamentos'; if (t !== S.tab) scrollTo(0, 0); S.tab = t; render(); };
+addEventListener('hashchange', rota);
+
+$('csv').innerHTML = ic('baixa');
+$('csv').onclick = async () => {
+  const q = s => '"' + String(s).replace(/"/g, '""') + '"', fim = ymI(ymHoje()) + 12;
+  const t = [['Data', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Situação', 'Parcela'], ...itens(fim).filter(i => ymI(i.ym) <= fim).map(i => [dataBR(i.data), isE(i) ? 'Entrada' : 'Saída', i.desc, i.cat, (i.valor / 100).toFixed(2).replace('.', ','), sit(i), i.parc ? `${i.parc[0]} de ${i.parc[1]}` : ''])].map(l => l.map(q).join(';')).join('\r\n');
+  try { await dl.save({ filename: 'lancamentos.csv', data: '\ufeff' + t }); } catch (e) { if (e?.code !== 'declined') avisa('Não consegui baixar o arquivo agora.'); }
+};
+
+function exemplo() {
+  const h = ymI(ymHoje()), d = (o, dia) => diaEm(h + o, dia), hj = hoje(), ls = [];
+  const add = (tipo, desc, valor, data, cat, rep = 'nao', x = {}) => { const m = {}, b = ymI(data); for (let k = 0; k < (rep === 'nao' ? 1 : rep === 'parc' ? x.n : 30); k++) { const s = diaEm(b + k, +data.slice(8)); if (s < hj && s !== x.aberto) m[s.slice(0, 7)] = { pago: true }; } delete x.aberto; ls.push(['x' + ls.length, { tipo, desc, valor, data, cat, rep, ...x, m }]); };
+  add('entrada', 'Salário', 580000, d(-5, 5), 'Salário', 'mes'); add('saida', 'Aluguel', 145000, d(-5, 10), 'Moradia', 'mes'); add('saida', 'Energia', 19840, d(-5, 15), 'Contas da casa', 'mes'); add('saida', 'Internet', 10990, d(-5, 20), 'Contas da casa', 'mes', { aberto: d(0, 20) }); add('saida', 'Condomínio', 38000, d(-4, 31), 'Moradia', 'mes'); add('saida', 'Academia', 9990, d(-3, 8), 'Saúde', 'mes'); add('saida', 'Streaming', 5590, d(-5, 12), 'Assinaturas', 'mes'); add('saida', 'Notebook', 38990, d(-2, 18), 'Compras', 'parc', { n: 10 }); add('saida', 'IPVA', 128000, d(1, 20), 'Impostos', 'ano');
+  [62340, 58120, 71015, 66480, 59930, 64270].forEach((v, k) => add('saida', 'Mercado', v, d(k - 5, 6), 'Mercado')); [18000, 24000, 15500, 31000, 21000, 26500].forEach((v, k) => add('saida', 'Combustível', v, d(k - 5, 14), 'Transporte')); [90000, 0, 45000, 120000, 0, 60000].forEach((v, k) => v && add('entrada', 'Freelance', v, d(k - 5, 22), 'Renda extra')); add('saida', 'Jantar', 18750, d(0, 3), 'Lazer'); add('saida', 'Farmácia', 8630, d(0, 2), 'Saúde');
+  const e = (nome, valor, taxa, n, o, dia, pagas) => ({ nome, calc: 'parcela', valor, taxa, n, parcela: parcelaDe(valor, taxa, n), inicio: d(o, dia), pagas, extras: [] }), pg = (o, dia) => -o + (d(0, dia) < hj ? 1 : 0);
+  return [new Map(ls), new Map([['e1', e('Empréstimo pessoal', 1200000, 2.2, 24, -9, 25, pg(-9, 25))], ['e2', e('Financiamento da moto', 1680000, 1.6, 48, -30, 17, pg(-30, 17))]])];
+}
+
+/* ---------- início ---------- */
+async function liga() {
+  const c = window.claude, off = m => { fail = m; render(); };
+  if (!c?.use) return off('Os dados não ficam salvos nesta visualização.');
+  c.use('downloads').then(d => { dl = d; if (d) render(); }).catch(() => {});
+  const t = setTimeout(() => { if (!live && !fail) { fail = 'Não consegui alcançar seus dados ainda. Continuo tentando.'; render(); } }, 10000);
+  db = await c.use('db').catch(() => null);
+  if (!db) { clearTimeout(t); return off('Entre na sua conta para salvar seus lançamentos.'); }
+  const pronto = {};
+  for (const n of ['lancamentos', 'emprestimos']) db.collection(n).limit(1000).onSnapshot(s => {
+    const m = new Map(s.docs.map(d => [d.id, d.data()]).filter(([, d]) => d && (n === 'lancamentos' ? d.data && d.rep : d.inicio && d.parcela)));
+    for (const [p, { d }] of pend) { const [cn, id] = p.split('/'); if (cn === n) d ? m.set(id, d) : m.delete(id); }
+    const antes = demo ? real : [L, E], k = n === 'lancamentos' ? 0 : 1, igual = antes[k].size === m.size && [...m].every(([id, d]) => JSON.stringify(antes[k].get(id)) === JSON.stringify(d));
+    if (demo) real[k] = m; else if (k) E = m; else L = m;
+    if (!s.metadata.fromCache) pronto[n] = 1; const virou = !live && pronto.lancamentos && pronto.emprestimos; if (virou) { live = true; fail = ''; clearTimeout(t); }
+    if (!igual || virou) { cache = demo ? cache : null; if (!demo) render(); else status(); }
+  }, () => { live = false; clearTimeout(t); off('Perdi a conexão com seus dados. Recarregue a página para continuar.'); });
+}
+const h = window.claude?.hot;
+h?.snapshot?.(() => ({ S: { ...S }, demo, F: F && F.t !== 'del' ? { ...F, vals: [...dlg.querySelectorAll('input,select')].filter(e => e.id).map(e => [e.id, e.type === 'radio' ? e.checked : e.value]) } : null }));
+const boot = d => {
+  if (d?.S) Object.assign(S, d.S); if (d?.demo) { real = [L, E]; demo = true; [L, E] = exemplo(); }
+  rota(); liga();
+  if (d?.F && !d.F.key && !d.F.id) { const { vals, t, ...f } = d.F; (t === 'emp' ? formEmp : formLanc)(f, vals); if (t === 'lanc') { const c = vals.find(x => x[0] === 'cat'); if (c) $('cat').value = c[1]; } }
+};
+h?.ready ? h.ready(boot) : boot(h?.data);
+}

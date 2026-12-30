@@ -1,1 +1,9 @@
-# gestor-financeiro
+# Gestor financeiro
+
+Controle de gastos, dashboards e empréstimos em um arquivo que abre no Chrome ou Edge.
+
+- `gestor.html`: o programa pronto
+- `versao.txt`: versão e sha256 do programa, lidos pelo `Atualizar Gestor.bat`
+- `fonte/`: código usado para gerar o programa
+
+Os dados financeiros nunca vêm para cá. Eles ficam só na pasta do computador.
