@@ -68,7 +68,7 @@ try {
             foreach ($c in @((Chamar 'GET' "$api/accounts?itemId=$item" $null $k).results)) {
                 if (-not $c) { continue }
                 $rot = $nome; if ($nome -match 'pluggy|^Banco$' -and $c.name) { $rot = [string]$c.name }
-                if ($c.type -eq 'CREDIT') { $rot = "$rot (cartao)"; if ([string]$c.number -match '(\d{4})$') { $rot = "$rot " + $Matches[1] } }
+                if ($c.type -eq 'CREDIT') { $rot = "$rot (cartao)"; if (@($contas | Where-Object { $_.conta -eq $rot }).Count -and [string]$c.number -match '(\d{4})$') { $rot = "$rot " + $Matches[1] } }
                 $movs = @(); $q = "?accountId=$($c.id)&dateFrom=$de&dateTo=$hoje"
                 for ($n = 0; $q -and $n -lt 40; $n++) {
                     $r = Chamar 'GET' "$api/v2/transactions$q" $null $k

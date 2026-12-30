@@ -43,7 +43,7 @@ if exist "%PROG%" call :hash "%PROG%"
 if /i "%HASH%"=="%SHA%" (
   echo  Voce ja esta na versao mais nova: %NOVA%
   copy /y "%TMPD%\versao.txt" "versao.txt" >nul
-  goto :abrir
+  goto :bancos
 )
 
 echo  Baixando a versao %NOVA%...
@@ -85,6 +85,25 @@ copy /y "%TMPD%\versao.txt" "versao.txt" >nul
 echo.
 echo  Pronto! Versao %NOVA% instalada. Seus dados continuam iguais.
 echo  Se o Gestor ja estava aberto, feche aquela aba.
+
+rem quem usa a conexao com os bancos recebe tambem o sincronizador novo
+:bancos
+if not exist "sincronizar-bancos.ps1" goto :abrir
+del /q "%TMPD%\bancos.txt" "%TMPD%\bancos.ps1" >nul 2>nul
+curl -fsSL --connect-timeout 20 --max-time 60 -H "Accept: application/vnd.github.raw+json" -o "%TMPD%\bancos.txt" "%API%/versao-bancos.txt"
+if errorlevel 1 goto :abrir
+set "SHA="
+for /f "usebackq tokens=1" %%a in ("%TMPD%\bancos.txt") do set "SHA=%%a"
+set "HASH="
+call :hash "sincronizar-bancos.ps1"
+if /i "%HASH%"=="%SHA%" goto :abrir
+curl -fsSL --connect-timeout 20 --max-time 60 -H "Accept: application/vnd.github.raw+json" -o "%TMPD%\bancos.ps1" "%API%/sincronizar-bancos.ps1"
+if errorlevel 1 goto :abrir
+set "HASH="
+call :hash "%TMPD%\bancos.ps1"
+if /i not "%HASH%"=="%SHA%" goto :abrir
+copy /y "%TMPD%\bancos.ps1" "sincronizar-bancos.ps1" >nul
+if not errorlevel 1 echo  O sincronizador dos bancos tambem foi atualizado.
 
 :abrir
 echo.

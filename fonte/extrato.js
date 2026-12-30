@@ -90,7 +90,7 @@ function faturaPDF(linhas, nome = '') {
 function parcelaNo(desc, cartao, data = '') {
   const m = desc.match(/^(.*?)[\s(\-–*]*\bparc(?:ela)?\.?\s*:?\s*(\d{1,2})\s*(?:\/|de|-)\s*(\d{1,2})\)?(.*)$/i) || cartao && desc.match(/^(.*?\D)[\s(\-–]*\b(\d{1,2})\s*(?:\/|\sde\s)\s*(\d{1,2})\)?()$/); if (!m) return null;
   const k = +m[2], n = +m[3], nome = limpa(m[1] + ' ' + m[4]).replace(/[\s\-–*]+$/, ''); if (!(k >= 1 && n >= 2 && k <= n && n <= 72) || !nome) return null;
-  if (!/parc/i.test(desc) && data.slice(8) + '/' + data.slice(5, 7) === String(k).padStart(2, '0') + '/' + String(n).padStart(2, '0')) return null;
+  if (!/parc/i.test(desc) && data.slice(8) + '/' + data.slice(5, 7) === m[2] + '/' + m[3]) return null;
   return { k, n, nome };
 }
 // Excel sem biblioteca: abre o zip e lê a primeira planilha com movimentos
