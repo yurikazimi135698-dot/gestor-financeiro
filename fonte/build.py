@@ -1,5 +1,5 @@
 import base64,re
-h=open('index.html').read();core=open('core.js').read();app=open('app.js').read();loc=open('local-final.js').read();import sys,json,hashlib,datetime
+h=open('index.html').read();core=open('core.js').read()+open('extrato.js').read().replace("if (typeof module","if (typeof module");app=open('app.js').read();loc=open('local-final.js').read();import sys,json,hashlib,datetime
 V=sys.argv[1] if len(sys.argv)>1 else open('versao.txt').read().strip();NOV=sys.argv[2] if len(sys.argv)>2 else ''
 f=base64.b64encode(open('urbanist-latin-wght-normal.woff2','rb').read()).decode()
 def r(s,a,b):
@@ -18,7 +18,7 @@ h=r(h,'</main>\n</div>','''</main>
 app=r(app,"'Não consegui salvar esta alteração. Tente de novo.'","'Não consegui gravar no arquivo. A mudança ficou guardada neste navegador.'")
 a=app.index("  const t = setTimeout(() => { if (!live");b=app.index("\n",a)
 app=app[:a]+"  const t = 0;"+app[b:]
-h=r(h,'<script src="core.js"></script>\n<script src="app.js"></script>','<script>\n'+core+'</script>\n<script>\n'+loc+'</script>\n<script>\n'+app+'</script>')
+h=r(h,'<script src="core.js"></script>\n<script src="extrato.js"></script>\n<script src="app.js"></script>','<script>\n'+core+'</script>\n<script>\n'+loc+'</script>\n<script>\n'+app+'</script>')
 import os
 out=sys.argv[3] if len(sys.argv)>3 else '.'
 os.makedirs(out,exist_ok=True)

@@ -1,25 +1,26 @@
 // Versão independente: a fonte dos dados é dados-gestor.json, em uma pasta do computador.
 // O navegador guarda só uma cópia, usada se a gravação no arquivo falhar.
 {
-const K = 'gestor-financeiro:', COLS = ['lancamentos', 'emprestimos'], ARQ = 'dados-gestor.json', ouve = {}, el = id => document.getElementById(id);
+const K = 'gestor-financeiro:', COLS = ['lancamentos', 'emprestimos', 'ajustes'], ARQ = 'dados-gestor.json', ouve = {}, el = id => document.getElementById(id);
 const ls = { get: k => { try { return localStorage.getItem(K + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(K + k, v); } catch {} } };
 let dados = null, pasta = null, visto = 0, hojeCopia = '', soNavegador = false, solta, fila = null, denovo = false;
 const pronto = new Promise(r => solta = r);
 const obj = x => x && typeof x === 'object' && !Array.isArray(x);
-const valido = o => obj(o) && o.app === 'gestor-financeiro' && COLS.every(c => obj(o[c]));
-const vazio = o => COLS.every(c => !Object.keys(o[c]).length);
-const corpo = o => JSON.stringify(COLS.map(c => o[c]));
+const valido = o => obj(o) && o.app === 'gestor-financeiro' && COLS.every(c => obj(o[c]) || (c === 'ajustes' && !o[c]));
+const completa = o => ({ ...o, ajustes: obj(o.ajustes) ? o.ajustes : {} });
+const vazio = o => COLS.every(c => !Object.keys(o[c] || {}).length);
+const corpo = o => JSON.stringify(COLS.map(c => o[c] || {}));
 const local = () => { const o = { app: 'gestor-financeiro', versao: 1 }; for (const c of COLS) { try { o[c] = JSON.parse(ls.get(c)); } catch {} if (!obj(o[c])) o[c] = {}; } return o; };
 const espelha = () => COLS.forEach(c => ls.set(c, JSON.stringify(dados[c])));
 const emite = c => ouve[c]?.({ docs: Object.entries(dados[c]).map(([id, d]) => ({ id, data: () => d })), metadata: { fromCache: false } });
-const texto = o => JSON.stringify({ app: 'gestor-financeiro', versao: 1, salvoEm: new Date().toISOString(), lancamentos: o.lancamentos, emprestimos: o.emprestimos }, null, 1);
+const texto = o => JSON.stringify({ app: 'gestor-financeiro', versao: 1, salvoEm: new Date().toISOString(), lancamentos: o.lancamentos, emprestimos: o.emprestimos, ajustes: o.ajustes || {} }, null, 1);
 const carimbo = () => hojeStr() + '-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '');
 
 /* lembra a pasta escolhida */
 const idb = (modo, f) => new Promise((ok, erro) => { const q = indexedDB.open('gestor-financeiro', 1); q.onupgradeneeded = () => q.result.createObjectStore('h'); q.onerror = () => erro(q.error); q.onsuccess = () => { const t = q.result.transaction('h', modo), r = f(t.objectStore('h')); t.oncomplete = () => { q.result.close(); ok(r.result); }; t.onerror = () => erro(t.error); }; });
 
 async function escreve(dir, nome, txt) { const h = await dir.getFileHandle(nome, { create: true }), w = await h.createWritable(); try { await w.write(txt); await w.close(); } catch (e) { await w.abort?.().catch(() => {}); throw e; } return h; }
-async function leArq() { let h; try { h = await pasta.getFileHandle(ARQ); } catch (e) { if (e.name === 'NotFoundError') return null; throw e; } const f = await h.getFile(), txt = await f.text(); let o = null; try { o = JSON.parse(txt); } catch {} return { txt, quando: f.lastModified, o: valido(o) ? o : null }; }
+async function leArq() { let h; try { h = await pasta.getFileHandle(ARQ); } catch (e) { if (e.name === 'NotFoundError') return null; throw e; } const f = await h.getFile(), txt = await f.text(); let o = null; try { o = JSON.parse(txt); } catch {} return { txt, quando: f.lastModified, o: valido(o) ? completa(o) : null }; }
 const copia = async (nome, txt) => escreve(await pasta.getDirectoryHandle('backups', { create: true }), nome, txt);
 
 async function gravaJa() {
@@ -63,7 +64,7 @@ async function carrega(novaPasta) {
   } else { dados = l; await gravaJa(); }
   espelha(); rodape(true); abre();
 }
-function abre() { document.body.classList.remove('fechado'); el('porta').innerHTML = ''; solta(); COLS.forEach(emite); mostraVersao(); if (pasta) { procura(); novidade(); } }
+function abre() { document.body.classList.remove('fechado'); el('porta').innerHTML = ''; solta(); COLS.forEach(emite); mostraVersao(); if (pasta) { procura(); novidade(); leBancos(); } }
 
 const TXT = {
   nova: ['Escolha onde guardar seus dados', 'Crie uma pasta só para o gestor, por exemplo "Meu gestor" dentro de Documentos. Cada lançamento vai direto para um arquivo nela, com uma cópia de segurança por dia de uso.', 'Escolher pasta', ''],
@@ -93,6 +94,10 @@ async function reabre() {
   catch (e) { e.name === 'NotFoundError' ? porta('sumiu') : el('perr').textContent = falha(e); }
 }
 // outra aba ou outro computador (pasta sincronizada) gravou: relê ao voltar para a página
+// movimentações trazidas pelo "Sincronizar Bancos.bat"
+let bancoVisto = 0;
+async function leBancos() { try { const f = await (await (await pasta.getDirectoryHandle('extratos')).getFileHandle('bancos.json')).getFile(); if (f.lastModified === bancoVisto) return; const o = JSON.parse(await f.text()); bancoVisto = f.lastModified; if (o?.formato === 1) dispatchEvent(new CustomEvent('bancos', { detail: o })); } catch {} }
+addEventListener('focus', () => { if (pasta && dados && !document.body.classList.contains('fechado')) leBancos(); });
 addEventListener('focus', async () => { if (!pasta || !dados || fila || ls.get('pendente') || document.body.classList.contains('fechado')) return; try { const a = await leArq(); if (a?.o && a.quando !== visto && !fila) { visto = a.quando; dados = { ...a.o }; espelha(); COLS.forEach(emite); } } catch {} });
 addEventListener('beforeunload', e => { if (fila) e.preventDefault(); });
 
@@ -103,7 +108,7 @@ el('rs').onchange = async e => {
   let o; try { o = JSON.parse(await f.text()); } catch {}
   if (!valido(o)) return alert('Este arquivo não é um backup do Gestor financeiro.');
   if (!vazio(dados) && !confirm('Restaurar o backup troca os lançamentos atuais pelos do arquivo. Continuar?')) return;
-  try { if (pasta && !vazio(dados)) await copia(`antes-de-restaurar-${carimbo()}.json`, texto(dados)); for (const c of COLS) dados[c] = o[c]; await grava(); COLS.forEach(emite); } catch { alert('Não consegui gravar o backup na pasta.'); }
+  try { if (pasta && !vazio(dados)) await copia(`antes-de-restaurar-${carimbo()}.json`, texto(dados)); for (const c of COLS) dados[c] = o[c] || {}; await grava(); COLS.forEach(emite); } catch { alert('Não consegui gravar o backup na pasta.'); }
 };
 
 /* ---------- versão ----------
