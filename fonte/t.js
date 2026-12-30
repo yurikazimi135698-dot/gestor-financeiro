@@ -13,3 +13,10 @@ A(c.amortizar({...l,extras:[{id:'a',apos:9,valor:r.saldo,data:'2026-10-01'}]}).p
 const g=c.gerar([['a',{tipo:'saida',desc:'x',valor:1,data:'2026-12-31',rep:'mes',cat:'O',m:{'2027-01':{skip:true}}}],['b',{tipo:'saida',desc:'p',valor:1,data:'2026-12-31',rep:'parc',n:3,cat:'O'}]],[['e',l]],c.ymI('2027-03'));
 console.log(g.filter(i=>i.id!='e').map(i=>i.id+i.data+(i.parc||'')).join(' '));
 A.equal(c.tempo(16),'1 ano e 4 meses');console.log('ok');
+{const N={fecha:3,vence:10},I={fecha:28,vence:5};
+A.equal(c.faturaDe('2026-12-02',N),'2026-12');A.equal(c.faturaDe('2026-12-03',N),'2027-01');A.equal(c.faturaDe('2026-12-27',I),'2027-01');A.equal(c.faturaDe('2026-12-28',I),'2027-02');A.equal(c.faturaDe('2026-02-28',{fecha:31,vence:10}),'2026-04');
+A.equal(c.fechamento('2027-01',N),'2027-01-03');A.equal(c.fechamento('2027-01',I),'2026-12-28');
+const g=c.gerar([['a',{tipo:'saida',desc:'x',valor:1000,data:'2026-12-10',rep:'nao',cat:'L',cartao:'n',m:{}}],['r',{tipo:'entrada',desc:'est',valor:300,data:'2026-12-11',rep:'nao',cat:'L',cartao:'n',m:{}}],['z',{tipo:'saida',desc:'solto',valor:5,data:'2026-12-10',rep:'nao',cat:'L',cartao:'apagado',m:{}}]],[['e',{nome:'TV',valor:30000,taxa:0,parcela:3000,inicio:'2026-11-20',pagas:0,cartao:'n',cat:'Compras'}]],c.ymI('2027-03'));
+let f=c.comFaturas(g,new Map([['n',{nome:'Nu',...N,faturas:{'2026-12':true}}]]));
+const j=f.lista.find(i=>i.key==='n|f2027-01');A.equal(j.valor,1000-300+3000);A.equal(j.data,'2027-01-10');A.equal(j.pago,false);A.equal(f.lista.find(i=>i.key==='n|f2026-12').pago,true);A.equal(f.lista.filter(i=>i.id==='z').length,1);
+A.equal(f.det.filter(i=>i.ym==='2027-01').reduce((s,i)=>s+i.valor,0),j.valor);console.log('cartao ok')}

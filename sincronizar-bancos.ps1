@@ -68,7 +68,7 @@ try {
             foreach ($c in @((Chamar 'GET' "$api/accounts?itemId=$item" $null $k).results)) {
                 if (-not $c) { continue }
                 $rot = $nome; if ($nome -match 'pluggy|^Banco$' -and $c.name) { $rot = [string]$c.name }
-                if ($c.type -eq 'CREDIT') { $rot = "$rot (cartao)" }
+                if ($c.type -eq 'CREDIT') { $rot = "$rot (cartao)"; if ([string]$c.number -match '(\d{4})$') { $rot = "$rot " + $Matches[1] } }
                 $movs = @(); $q = "?accountId=$($c.id)&dateFrom=$de&dateTo=$hoje"
                 for ($n = 0; $q -and $n -lt 40; $n++) {
                     $r = Chamar 'GET' "$api/v2/transactions$q" $null $k
@@ -79,13 +79,23 @@ try {
                         $v = $t.amount; if ($null -ne $t.amountInAccountCurrency) { $v = $t.amountInAccountCurrency }
                         $v = [long][Math]::Round([Math]::Abs([decimal]$v) * 100)
                         if ($t.type -ne 'CREDIT') { $v = -$v }
-                        $movs += [pscustomobject]@{ id = [string]$t.id; data = $d; desc = [string]$t.description; valor = $v }
+                        $m = [ordered]@{ id = [string]$t.id; data = $d; desc = [string]$t.description; valor = $v }
+                        # compra parcelada no cartao: parcela k de n
+                        $cc = $t.creditCardMetadata
+                        if ($cc -and [int]$cc.totalInstallments -gt 1 -and [int]$cc.installmentNumber -ge 1) { $m.k = [int]$cc.installmentNumber; $m.n = [int]$cc.totalInstallments }
+                        $movs += [pscustomobject]$m
                     }
                     $q = $r.next
                 }
                 $total += $movs.Count
                 Write-Host ("  {0}: {1} movimentacoes" -f $rot, $movs.Count)
-                $contas += [pscustomobject]@{ conta = $rot; tipo = [string]$c.type; itens = @($movs) }
+                $info = [ordered]@{ conta = $rot; tipo = [string]$c.type; itens = @($movs) }
+                if ($c.type -eq 'CREDIT' -and $c.creditData) {
+                    if ($c.creditData.balanceDueDate) { $info.vence = [int](Dia $c.creditData.balanceDueDate).Substring(8, 2) }
+                    if ($c.creditData.balanceCloseDate) { $info.fecha = [int](Dia $c.creditData.balanceCloseDate).Substring(8, 2) }
+                    if ($c.creditData.creditLimit) { $info.limite = [long][Math]::Round([decimal]$c.creditData.creditLimit * 100) }
+                }
+                $contas += [pscustomobject]$info
             }
         } catch { $falhas++; Write-Host "  Um dos bancos nao respondeu: $($_.Exception.Message)" -ForegroundColor Yellow }
     }

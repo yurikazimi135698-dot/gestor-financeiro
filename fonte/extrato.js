@@ -52,14 +52,14 @@ function deLinhas(ls, nome = '') {
       if (/^saldo( |$)/i.test(t)) continue;
       its.push({ data: d, desc: t || 'Sem descrição', valor: v, ref: ci >= 0 ? limpa(l[ci]) : '' }); if (cb >= 0) saldos.push(dinheiro(l[cb]));
     }
-    return { conta: mp ? 'Mercado Pago' : cartao ? 'Cartão' : nome.replace(/\.\w+$/, '').slice(0, 30), pre: mp ? 'mp' : 'csv', its, resumo: ini, saldos };
+    return { conta: mp ? 'Mercado Pago' : cartao ? 'Nubank' : nome.replace(/\.\w+$/, '').slice(0, 30), pre: mp ? 'mp' : 'csv', cartao: cartao || !mp && /fatura|cart[aã]o|credit/i.test(nome), its, resumo: ini, saldos };
   }
   return null;
 }
 function deOFX(txt) {
   const g = (b, t) => limpa((b.match(new RegExp('<' + t + '>([^<\\r\\n]*)', 'i')) || [])[1]).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'), its = [], ct = g(txt, 'ACCTID');
   for (const b of txt.split(/<STMTTRN>/i).slice(1)) { const v = dinheiro(g(b, 'TRNAMT')), d = dia(g(b, 'DTPOSTED')), a = g(b, 'NAME'), m = g(b, 'MEMO'); if (v && dataOk(d)) its.push({ data: d, desc: (a && m && !m.includes(a) ? a + ' - ' + m : m || a) || 'Sem descrição', valor: v, ref: ct + ':' + g(b, 'FITID') }); }
-  return { conta: g(txt, 'ORG') || 'Banco', pre: 'ofx', its, saldos: [] };
+  return { conta: g(txt, 'ORG') || 'Banco', pre: 'ofx', cartao: /<CCSTMTRS>|<CREDITCARDMSGSRSV1>/i.test(txt), its, saldos: [] };
 }
 // texto do PDF "Extrato de conta" do Mercado Pago
 function dePDF(txt) {
@@ -71,6 +71,27 @@ function dePDF(txt) {
     const v = dinheiro(m[4]); if (v) { its.push({ data: dia(d), desc: x || 'Sem descrição', valor: v, ref: m[3] }); saldos.push(dinheiro(m[5])); }
   }
   return { conta: 'Mercado Pago', pre: 'mp', its, saldos, resumo: { ini: um('Saldo inicial'), ent: um('Entradas'), sai: um('Sa[ií]das'), fim: um('Saldo final') } };
+}
+// fatura de cartão em PDF: linhas "12/12 LOJA 03/10 45,90" ou "12 DEZ Loja R$ 45,90"
+const MESES = 'jan fev mar abr mai jun jul ago set out nov dez'.split(' ');
+function faturaPDF(linhas, nome = '') {
+  const tudo = linhas.join(' '), v = tudo.match(/venc\w*\W{0,30}(\d\d)[\/ ]+(\d\d|[a-zç]{3})\w*[\/ ]+(?:de )?(\d{4})/i), mm = x => /\d/.test(x) ? +x : MESES.indexOf(x.toLowerCase()) + 1, hj = new Date();
+  const ref = v && mm(v[2]) ? +v[3] * 12 + mm(v[2]) - 1 : hj.getFullYear() * 12 + hj.getMonth(), its = [];
+  for (const l of linhas) {
+    const m = limpa(l).match(/^(\d{1,2})(?:\/(\d{2})(?:\/(\d{2,4}))?|\s+(?:de\s+)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\.?)\s+(.+?)\s+([-−+]?)\s*(?:R\$)?\s*([-−]?\s?[\d.]*\d,\d{2})\s*([-−]|CR?)?$/i); if (!m) continue;
+    const me = m[2] ? +m[2] : mm(m[4]), d = +m[1]; if (!(me >= 1 && me <= 12 && d >= 1 && d <= 31)) continue; const t = limpa(m[5]);
+    if (/^(saldo|total|limite|valor|vencimento|pagamento m[ií]nimo|juros|encargos? (de|do)|iof (de|di[aá]rio))/i.test(t) || !/[a-z]{2}/i.test(t)) continue;
+    let ano = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : Math.floor(ref / 12); if (!m[3] && ano * 12 + me - 1 > ref) ano--;
+    const neg = /[-−]/.test(m[6] + m[7]) || m[8], q = dinheiro(m[7].replace(/[-−]/, '')); if (q) its.push({ data: `${ano}-${String(me).padStart(2, '0')}-${String(d).padStart(2, '0')}`, desc: t, valor: neg ? q : -q, ref: '' });
+  }
+  return its.length ? { conta: limpa(nome.replace(/\.\w+$/, '')).slice(0, 30), pre: 'fat', cartao: true, aprox: true, its, saldos: [], refFat: v ? `${Math.floor(ref / 12)}-${String(ref % 12 + 1).padStart(2, '0')}` : null } : null;
+}
+// "LOJA - Parcela 3/10", "LOJA PARC 03/10", "LOJA 03/10" (este último só em cartão)
+function parcelaNo(desc, cartao, data = '') {
+  const m = desc.match(/^(.*?)[\s(\-–*]*\bparc(?:ela)?\.?\s*:?\s*(\d{1,2})\s*(?:\/|de|-)\s*(\d{1,2})\)?(.*)$/i) || cartao && desc.match(/^(.*?\D)[\s(\-–]*\b(\d{1,2})\s*(?:\/|\sde\s)\s*(\d{1,2})\)?()$/); if (!m) return null;
+  const k = +m[2], n = +m[3], nome = limpa(m[1] + ' ' + m[4]).replace(/[\s\-–*]+$/, ''); if (!(k >= 1 && n >= 2 && k <= n && n <= 72) || !nome) return null;
+  if (!/parc/i.test(desc) && data.slice(8) + '/' + data.slice(5, 7) === String(k).padStart(2, '0') + '/' + String(n).padStart(2, '0')) return null;
+  return { k, n, nome };
 }
 // Excel sem biblioteca: abre o zip e lê a primeira planilha com movimentos
 async function deXLSX(buf) {
@@ -97,4 +118,4 @@ const PALAVRAS = [['Mercado', /mercado(?! ?(pago|livre))|supermerc|atacad|assai|
 const PAL_E = [['Rendimentos', /rendiment|juros|cdb|dividend/], ['Salário', /salario|folha|provento/], ['Reembolso', /estorno|reembolso|devoluc|cashback/], ['Vendas', /venda|liberacao de dinheiro/]];
 const chaveDesc = s => semAcento(s).toLowerCase().replace(/\d+/g, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
 function categoria(i, regras = {}) { const k = chaveDesc(i.desc), e = i.valor > 0; const r = regras[(e ? 'e:' : 's:') + k]; if (r) return r; const s = semAcento(i.desc).toLowerCase(); return ((e ? PAL_E : PALAVRAS).find(([, x]) => x.test(s)) || ['Outros'])[0]; }
-if (typeof module !== 'undefined') module.exports = { dinheiro, dia, linhasCSV, deLinhas, deOFX, dePDF, deXLSX, confere, comIds, categoria };
+if (typeof module !== 'undefined') module.exports = { dinheiro, dia, linhasCSV, deLinhas, deOFX, dePDF, faturaPDF, parcelaNo, deXLSX, confere, comIds, categoria };

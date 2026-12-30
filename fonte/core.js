@@ -54,17 +54,38 @@ function gerar(lancs, emps, ate) {
       const slot = iYm(s), o = (d.m || {})[slot] || {}; if (o.skip) continue;
       const data = o.data || diaEm(s, dia);
       out.push({ key: id + '|' + slot, id, slot, k, kind: 'lanc', rep: d.rep, data, ym: data.slice(0, 7), tipo: o.tipo || d.tipo, desc: o.desc ?? d.desc,
-        valor: o.valor ?? d.valor, cat: o.cat || d.cat, pago: !!o.pago, parc: d.rep === 'parc' ? [(d.p0 || 0) + k, (d.p0 || 0) + d.n] : null });
+        valor: o.valor ?? d.valor, cat: o.cat || d.cat, pago: !!o.pago, parc: d.rep === 'parc' ? [(d.p0 || 0) + k, (d.p0 || 0) + d.n] : null, cartao: d.cartao });
     }
   }
   for (const [id, l] of emps) {
     const a = amortizar(l);
     for (const r of a.rows) {
       if (ymI(r.data) > ate) break;
-      out.push({ key: id + '|p' + r.k, id, k: r.k, kind: 'emp', rep: 'emp', data: r.data, ym: r.data.slice(0, 7), tipo: 'saida', desc: l.nome, valor: r.pago, cat: 'Empréstimos', pago: r.k <= (l.pagas || 0), parc: [r.k, a.total] });
+      out.push({ key: id + '|p' + r.k, id, k: r.k, kind: 'emp', rep: 'emp', data: r.data, ym: r.data.slice(0, 7), tipo: 'saida', desc: l.nome, valor: r.pago, cat: l.cat || 'Empréstimos', pago: r.k <= (l.pagas || 0), parc: [r.k, a.total], cartao: l.cartao });
     }
     for (const e of l.extras || []) out.push({ key: id + '|x' + e.id, id, kind: 'extra', rep: 'nao', data: e.data, ym: e.data.slice(0, 7), tipo: 'saida', desc: 'Pagamento extra: ' + l.nome, valor: e.valor, cat: 'Empréstimos', pago: true, parc: null });
   }
   return out.sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : String(a.desc).localeCompare(String(b.desc)));
 }
-if (typeof module !== 'undefined') module.exports = { ymI, iYm, diaEm, diasEntre, tempo, amortizar, parcelaDe, taxaDe, gerar };
+// Mês (de vencimento) da fatura em que uma compra cai. Compra no dia do fechamento já vai para a próxima.
+function faturaDe(data, c) {
+  const i = ymI(data), f = +diaEm(i, c.fecha).slice(8), fecha = +data.slice(8) >= f ? i + 1 : i;
+  return iYm(c.vence > c.fecha ? fecha : fecha + 1);
+}
+const fechamento = (ym, c) => diaEm(ymI(ym) - (c.vence > c.fecha ? 0 : 1), c.fecha);
+// Junta as compras de cada cartão em uma fatura por mês. `det` tem as compras abertas; `lista` tem a fatura no lugar delas.
+function comFaturas(itens, cartoes) {
+  const lista = [], det = [], g = new Map();
+  for (const i of itens) {
+    const c = i.cartao && cartoes.get(i.cartao); if (!c) { const x = i.cartao ? { ...i, cartao: null } : i; lista.push(x); det.push(x); continue; }
+    const f = faturaDe(i.data, c), k = i.cartao + '|f' + f, x = { ...i, ym: f, ...(i.tipo === 'entrada' ? { tipo: 'saida', valor: -i.valor, estorno: true } : {}) };
+    det.push(x); if (!g.has(k)) g.set(k, { c, f, id: i.cartao, its: [] }); g.get(k).its.push(x);
+  }
+  for (const [key, { c, f, id, its }] of g) {
+    const valor = its.reduce((s, x) => s + x.valor, 0), pago = c.faturas?.[f] ?? its.every(x => x.pago); its.forEach(x => x.pago = pago);
+    if (valor > 0) lista.push({ key, id, slot: f, kind: 'fat', rep: 'fat', data: diaEm(ymI(f), c.vence), ym: f, tipo: 'saida', desc: 'Fatura ' + c.nome, valor, cat: 'Cartão de crédito', pago, parc: null, n: its.length });
+  }
+  const ord = (a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : String(a.desc).localeCompare(String(b.desc));
+  return { lista: lista.sort(ord), det: det.sort(ord) };
+}
+if (typeof module !== 'undefined') module.exports = { faturaDe, fechamento, comFaturas, ymI, iYm, diaEm, diasEntre, tempo, amortizar, parcelaDe, taxaDe, gerar };
