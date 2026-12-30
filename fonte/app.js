@@ -19,6 +19,9 @@ const P = {
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
 const CS = { 'Moradia': 'casa', 'Contas da casa': 'raio', 'Mercado': 'carrinho', 'Transporte': 'carro', 'Saúde': 'saude', 'Educação': 'livro', 'Assinaturas': 'play', 'Cartão de crédito': 'cartao', 'Lazer': 'lazer', 'Compras': 'sacola', 'Impostos': 'imposto', 'Outros': 'tag' };
 const CE = { 'Salário': 'carteira', 'Renda extra': 'estrela', 'Vendas': 'sacola', 'Reembolso': 'volta', 'Rendimentos': 'sobe', 'Outros': 'tag' };
+// categorias prontas + as criadas pela pessoa (ajustes/categorias)
+const minhas = t => C.get('categorias')?.[t] || [], cats = t => [...Object.keys(t === 'entrada' ? CE : CS).slice(0, -1), ...minhas(t), 'Outros'];
+const opCat = (t, v) => (v && !cats(t).includes(v) ? [v, ...cats(t)] : cats(t)).map(k => `<option ${k === v ? 'selected' : ''}>${esc(k)}</option>`).join('') + '<option value="__nova">+ Nova categoria…</option>';
 const icCat = i => ic(i.cat === 'Empréstimos' ? 'banco' : (i.tipo === 'entrada' ? CE : CS)[i.cat] || 'tag');
 const hoje = () => hojeStr(), ymHoje = () => hoje().slice(0, 7);
 
@@ -129,6 +132,7 @@ ${S.ym !== ymHoje() ? `<button class="btn" data-a="mes" data-v="${ymHoje()}">Mê
 <div class="card"><div class="kh">Sobra do mês<span class="bub" style="color:var(--teal)">${ic('sobe')}</span></div><div class="num" ${sob < 0 ? 'style="color:var(--red)"' : ''}>${brl(sob)}</div><p class="dl">${sob < 0 ? 'Falta dinheiro neste mês' : t.e ? `<b>${Math.round(sob / t.e * 100)}%</b> do que entra` : 'Sem entradas'}</p>${spark(win.map(k => T(k).e - T(k).s))}</div>
 <div class="card full"><div class="kh">Entradas do mês<button class="btn d" data-a="novo" data-p="entrada" style="margin:-6px -4px 0 0;min-height:44px">Lançar entrada</button></div><div class="num">${brl(t.e)}</div><div class="tiles"><div class="tile"><b>${brl(soma(m, i => isE(i) && i.pago))}</b>Já recebi</div><div class="tile on"><b>${brl(soma(m, i => isS(i) && !i.pago))}</b>Falta pagar</div><div class="tile"><b>${brl(soma(m, i => isS(i) && i.pago))}</b>Já paguei</div></div></div></section>
 <div class="filters"><select class="fld" id="fcat" aria-label="Categoria"><option value="">Todas as categorias</option>${[...new Set(m.map(i => i.cat))].sort().map(k => `<option ${k === S.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
+<button class="btn cats" data-a="cats" data-k="cats">${ic('tag')}Categorias</button>
 <select class="fld" id="ford" aria-label="Ordem"><option value="data">Por vencimento</option><option value="valor" ${S.ord === 'valor' ? 'selected' : ''}>Maior valor primeiro</option></select><input class="fld" id="fq" type="search" placeholder="Buscar neste mês" aria-label="Buscar neste mês" value="${esc(S.q)}"></div>
 <section class="panel" id="panel"></section>`;
   painel(m);
@@ -293,8 +297,8 @@ function lerEmp() {
 function aoMudar(alvo) {
   if (!F) return;
   if (F.t === 'lanc') {
-    const en = fv('tipo') === 'entrada', c = $('cat'), at = c.value || c.dataset.ini, cs = Object.keys(en ? CE : CS);
-    if (c.dataset.t !== fv('tipo')) { c.innerHTML = cs.map(k => `<option>${k}</option>`).join(''); c.value = cs.includes(at) ? at : en ? 'Salário' : 'Outros'; c.dataset.t = fv('tipo'); if (c.dataset.r) { c.value = c.dataset.r; delete c.dataset.r; } }
+    const en = fv('tipo') === 'entrada', c = $('cat'), at = c.value || c.dataset.ini, cs = cats(fv('tipo')); if (c.dataset.ini && !c.dataset.t && !cs.includes(c.dataset.ini)) cs.unshift(c.dataset.ini);
+    if (c.dataset.t !== fv('tipo')) { const vai = cs.includes(at) ? at : en ? 'Salário' : 'Outros'; c.innerHTML = opCat(fv('tipo'), vai); c.value = vai; c.dataset.t = fv('tipo'); if (c.dataset.r) { c.value = c.dataset.r; delete c.dataset.r; } }
     dlg.querySelectorAll('#sitw em').forEach((e, k) => e.textContent = en ? ['Já recebi', 'Vou receber'][k] : ['Já paguei', 'Vou pagar'][k]);
     $('ldata').textContent = en ? 'Data' : 'Vencimento';
     if (alvo?.name === 'pago') F.auto = false;
@@ -372,6 +376,49 @@ addEventListener('visibilitychange', () => { if (document.hidden) gravaForm(); }
 addEventListener('beforeunload', gravaForm);
 dlg.addEventListener('input', e => { if (e.target.classList.contains('money')) { const c = cents(e.target.value); e.target.value = c ? brl(c) : ''; } aoMudar(e.target); if (F && FORMS[F.t]) { F.mexeu = true; clearTimeout(tG); tG = setTimeout(gravaForm, 600); } });
 
+/* ---------- categorias ---------- */
+const dl2 = $('dlg2'), mesmo = (a, b) => semAcento(a).trim().toLowerCase() === semAcento(b).trim().toLowerCase();
+const docCats = (t, l) => ['ajustes', 'categorias', { saida: minhas('saida'), entrada: minhas('entrada'), [t]: l }];
+function nomeRuim(t, n, menos) { return !n ? 'Escreva o nome da categoria.' : [...cats(t), 'Empréstimos'].some(k => k !== menos && mesmo(k, n)) ? `Já existe a categoria "${n}".` : ''; }
+function troca2(html) { dl2.innerHTML = `<form novalidate>${html}</form>`; if (!dl2.open) dl2.showModal(); }
+// cria na hora, a partir do menu, e já deixa escolhida
+function novaCat(t, pronto) {
+  troca2(`<div class="hd"><h2>Nova categoria</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div><label>Nome<input class="fld" id="c2n" maxlength="30" autocomplete="off" placeholder="Ex.: ${t === 'entrada' ? 'comissão' : 'pets'}"></label><p class="est warn2" id="c2e" role="alert"></p><div class="ft"><button class="btn p">Criar</button></div>`);
+  $('c2x').onclick = () => dl2.close(); $('c2n').focus();
+  dl2.querySelector('form').onsubmit = e => { e.preventDefault(); const n = limpa($('c2n').value), er = nomeRuim(t, n); if (er) { $('c2e').textContent = er; return; } if (!demo && !live) return; dl2.close(); erroSalvar = false; grava(...docCats(t, [...minhas(t), n])); pronto(n); };
+}
+function telaCats(t) {
+  const usa = n => [...L.values()].filter(d => d.tipo === t && (d.cat === n || Object.values(d.m || {}).some(o => o.cat === n))).length;
+  troca2(`<div class="hd"><h2>Categorias</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div>${opt('c2t', [['saida', 'Saídas'], ['entrada', 'Entradas']], t)}
+<div class="nova"><input class="fld" id="c2n" maxlength="30" autocomplete="off" aria-label="Nome da nova categoria" placeholder="Nova categoria"><button class="btn p">${ic('mais')}Criar</button></div><p class="est warn2" id="c2e" role="alert"></p>
+${minhas(t).length ? `<fieldset><legend>Criadas por você</legend><div class="mcats">${minhas(t).map((n, i) => `<div><input class="fld" id="c2m${i}" maxlength="30" value="${esc(n)}" aria-label="Nome da categoria ${esc(n)}"><span class="hint">${usa(n) ? usa(n) + ' em uso' : 'sem uso'}</span><button type="button" class="ic" data-x="${i}" aria-label="Excluir ${esc(n)}">${ic('lixo')}</button></div>`).join('')}</div><p class="hint">Para mudar o nome, edite e saia do campo. Os lançamentos acompanham.</p></fieldset>` : ''}
+<fieldset><legend>Prontas</legend><div class="pcats">${Object.keys(t === 'entrada' ? CE : CS).map(n => `<span>${ic((t === 'entrada' ? CE : CS)[n])}${n}</span>`).join('')}</div></fieldset>`);
+  const f = dl2.querySelector('form'), er = m => $('c2e').textContent = m, vai = (ch, m) => { if (muda(ch, m)) telaCats(t); };
+  $('c2x').onclick = () => dl2.close();
+  f.onsubmit = e => { e.preventDefault(); const n = limpa($('c2n').value), x = nomeRuim(t, n); if (x) return er(x); vai([docCats(t, [...minhas(t), n])], `Categoria ${n} criada`); $('c2n').focus(); };
+  f.onchange = e => {
+    if (e.target.name === 'c2t') return telaCats(e.target.value); if (!e.target.id.startsWith('c2m')) return;
+    const a = minhas(t)[+e.target.id.slice(3)], n = limpa(e.target.value); if (n === a) return; const x = nomeRuim(t, n, a); if (x) { e.target.value = a; return er(x); }
+    const ch = [docCats(t, minhas(t).map(k => k === a ? n : k))];
+    for (const [id, d] of L) { const tem = d.cat === a && d.tipo === t, m = {}; let mm = false; for (const [k, o] of Object.entries(d.m || {})) { const z = o.cat === a && (o.tipo || d.tipo) === t; m[k] = z ? { ...o, cat: n } : o; mm ||= z; } if (tem || mm) ch.push(['lancamentos', id, { ...d, cat: tem ? n : d.cat, m }]); }
+    const g = aj().regras || {}, p = t === 'entrada' ? 'e:' : 's:', rg = {}; for (const k in g) if (k.startsWith(p) && g[k] === a) rg[k] = n; if (Object.keys(rg).length) ch.push(ajustes({ regras: rg }));
+    vai(ch, `${a} agora é ${n}`);
+  };
+  f.onclick = e => { const b = e.target.closest('[data-x]'); if (!b) return; const n = minhas(t)[+b.dataset.x], q = usa(n); vai([docCats(t, minhas(t).filter(k => k !== n))], q ? `Categoria ${n} saiu da lista. Os lançamentos antigos continuam com ela` : `Categoria ${n} excluída`); };
+}
+// opção "+ Nova categoria…" dentro de qualquer menu de categoria
+dlg.addEventListener('focusin', e => { if (e.target.tagName === 'SELECT') e.target.dataset.v = e.target.value; });
+for (const ev of ['input', 'change']) dlg.addEventListener(ev, e => {
+  const t = e.target; if (t.tagName !== 'SELECT') return; if (t.dataset.pula && ev === 'change') { delete t.dataset.pula; e.stopImmediatePropagation(); return; }
+  if (t.value !== '__nova') { t.dataset.v = t.value; return; }
+  e.stopImmediatePropagation(); t.value = t.dataset.v || 'Outros'; if (ev === 'input') t.dataset.pula = 1;
+  const imp = F?.t === 'imp' && F.c.linhas[+t.id.slice(2)], tipo = imp ? imp.tipo : fv('tipo');
+  novaCat(tipo, n => {
+    const id = t.id; if (imp) F.c.lista(); const s = $(id); if (!s) return; if (!imp) s.innerHTML = opCat(tipo, n); s.value = n; s.dataset.v = n; delete s.dataset.pula;
+    s.dispatchEvent(new Event(imp ? 'change' : 'input', { bubbles: true })); $(id)?.focus({ preventScroll: true });
+  });
+}, true);
+
 /* ---------- importar extrato ---------- */
 let bancos = null;
 const aj = () => C.get('importacao') || { ignorados: [], regras: {} };
@@ -420,7 +467,7 @@ function classifica(rs) {
 }
 function revisa(c) {
   const ls = () => c.juntar ? c.linhas.filter(x => !x.rend) : c.linhas, rd = c.linhas.filter(x => x.rend);
-  const opts = (t, v) => Object.keys(t === 'entrada' ? CE : CS).map(k => `<option ${k === v ? 'selected' : ''}>${k}</option>`).join('');
+  const opts = opCat; c.lista = () => lista();
   abre({ t: 'imp', c }, `${cab(c.linhas.length ? 'Confira antes de importar' : 'Nada novo neste extrato')}
 <p class="sub">${esc(c.contas.join(', '))}${c.ok ? ' · a soma bateu com o saldo do extrato' : ''}${c.ja ? ` · ${c.ja} já importad${c.ja > 1 ? 'as' : 'a'} antes` : ''}</p>${c.avisos.map(a => `<p class="warn" style="margin:0">${esc(a)}</p>`).join('')}
 ${rd.length > 1 ? `<label class="junta"><input type="checkbox" id="junta" ${c.juntar ? 'checked' : ''}><span>Juntar ${rd.length} rendimentos em um lançamento por mês <b>+ ${brl(rd.reduce((a, x) => a + x.v, 0))}</b></span></label>` : ''}
@@ -478,7 +525,7 @@ const A = {
   parcela(v, b) { const l = E.get(v), a = amortizar(l), q = b.getBoundingClientRect(); a.faltam === 1 ? festa(innerWidth / 2, innerHeight / 2, 90) : festa(q.left + q.width / 2, q.top); S.loan = v; muda([['emprestimos', v, { ...l, pagas: a.pagas + 1 }]], `Parcela ${a.pagas + 1} de ${a.total} paga`); },
   delemp(v) { muda([['emprestimos', v, null]], 'Empréstimo excluído'); },
   delextra(v, b) { const l = E.get(v); muda([['emprestimos', v, { ...l, extras: l.extras.filter(e => e.id !== b.dataset.e) }]], 'Pagamento extra excluído'); },
-  range(v) { anima = 'sobe'; S.range = v; render(); }, ano(v) { anima = 'sobe'; S.ano += +v; render(); }, fecha, descarta, extrato() { telaExtrato(); }, bancos() { if (bancos) revisa(bancos); }, bancosdepois() { bancos = null; nota(); },
+  range(v) { anima = 'sobe'; S.range = v; render(); }, ano(v) { anima = 'sobe'; S.ano += +v; render(); }, fecha, descarta, cats() { telaCats(S.f === 'entradas' ? 'entrada' : 'saida'); }, extrato() { telaExtrato(); }, bancos() { if (bancos) revisa(bancos); }, bancosdepois() { bancos = null; nota(); },
   demo() { real = [L, E]; realC = C; C = new Map(); demo = true; anima = 'sobe'; [L, E] = exemplo(); cache = null; S.ym = ymHoje(); S.sel = S.loan = null; render(); },
   sairdemo() { demo = false; [L, E] = real; C = realC; cache = null; S.sel = S.loan = null; render(); },
 };

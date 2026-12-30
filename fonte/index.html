@@ -139,6 +139,8 @@ nav a,.tabs button,.seg button{position:relative;isolation:isolate}.pl{position:
 dialog[open]{animation:abre .32s cubic-bezier(.2,1.2,.4,1)}dialog[open]::backdrop{animation:some .25s}@keyframes abre{from{opacity:0;transform:translateY(26px) scale(.96)}}@keyframes some{from{opacity:0}}dialog::backdrop{background:rgba(24,18,70,.5)}
 #toast:not([hidden]){animation:torra .4s cubic-bezier(.2,1.4,.4,1)}@keyframes torra{from{opacity:0;transform:translate(-50%,30px)}}#note:not(:empty)>*{animation:sobe .4s backwards}.sync.wait::before{animation:pisca 1s ease-in-out infinite alternate}@keyframes pisca{to{opacity:.25}}
 .festa{position:fixed;inset:0;pointer-events:none;z-index:70;overflow:hidden}.festa i{position:absolute;height:9px;border-radius:3px}
+/* categorias */
+.nova{display:flex;gap:10px}.nova .fld{flex:1}.mcats{display:grid;gap:8px}.mcats>div{display:flex;align-items:center;gap:10px}.mcats .fld{flex:1;height:46px}.mcats .hint{white-space:nowrap}.pcats{display:flex;flex-wrap:wrap;gap:7px}.pcats span{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:7px 11px;font-weight:600;font-size:15px}.pcats svg.i{width:17px;color:var(--v)}#dlg2{width:min(520px,calc(100vw - 20px))}option[value=__nova]{color:#4a3bdb;font-weight:700}
 /* importar extrato */
 dialog.larga{width:min(820px,calc(100vw - 20px))}.solta{position:relative;border:2px dashed #b3abf3;border-radius:22px;background:#fff;padding:34px 20px;justify-items:center;text-align:center;gap:8px;cursor:pointer;transition:.2s}.solta svg.i{width:38px;height:38px;color:var(--v);animation:flutua 1.8s ease-in-out infinite alternate}@keyframes flutua{to{transform:translateY(-7px)}}.solta.sobre{background:var(--vs);border-color:var(--v);transform:scale(1.02)}.solta.lendo{opacity:.6;pointer-events:none}.solta b{font-size:18px}.solta input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}.solta:focus-within{outline:3px solid var(--v2)}
 .junta{display:flex;align-items:center;gap:10px;background:var(--vs);border-radius:16px;padding:11px 14px}.junta input,.imp input{width:22px;height:22px;accent-color:var(--v);flex:none;margin:0}
@@ -151,6 +153,7 @@ dialog.larga{width:min(820px,calc(100vw - 20px))}.solta{position:relative;border
 <div id="tip"></div>
 <div id="toast" role="status" hidden></div>
 <dialog id="dlg" aria-labelledby="dt"></dialog>
+<dialog id="dlg2" aria-label="Categorias"></dialog>
 <script src="core.js"></script>
 <script src="extrato.js"></script>
 <script src="app.js"></script>
