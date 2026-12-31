@@ -73,6 +73,54 @@ function faturaDe(data, c) {
   return iYm(c.vence > c.fecha ? fecha : fecha + 1);
 }
 const fechamento = (ym, c) => diaEm(ymI(ym) - (c.vence > c.fecha ? 0 : 1), c.fecha);
+// ---------- cartão ligado ao banco ----------
+// O gestor não soma compras importadas: a cada sincronização troca tudo pelo que o banco mostra.
+// Valor exato da fatura = limite usado (informado pelo banco) − parcelas que só caem nas próximas faturas.
+const semAc = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function montaBanco(o, conta) {
+  const ok = i => i && i.id && /^\d{4}-\d\d-\d\d$/.test(i.data) && Number.isInteger(i.valor) && i.valor, vistos = new Set(), unico = i => ok(i) && !vistos.has(i.id) && vistos.add(i.id);
+  const its = (conta.itens || []).filter(unico), ehPg = i => i.valor > 0 && /pagamento/.test(semAc(i.desc)) && !/estorno/.test(semAc(i.desc));
+  // o mesmo pagamento aparece na conta (saiu) e no cartão (recebido): conta uma vez
+  const daConta = (o.contas || []).filter(b => b.tipo !== 'CREDIT' && b.grupo && b.grupo === conta.grupo).flatMap(b => (b.itens || []).filter(i => ok(i) && i.valor < 0 && /pag.*fatura|fatura.*cart/.test(semAc(i.desc))));
+  const doCartao = its.filter(ehPg), usados = new Set(), pags = [];
+  for (const i of daConta) { const par = doCartao.filter(q => !usados.has(q.id) && q.valor === -i.valor && Math.abs(diasEntre(q.data, i.data)) <= 4).sort((a, b) => Math.abs(diasEntre(a.data, i.data)) - Math.abs(diasEntre(b.data, i.data)))[0]; if (par) usados.add(par.id); pags.push({ id: i.id, data: i.data, valor: -i.valor }); }
+  for (const i of doCartao) if (!usados.has(i.id)) pags.push({ id: i.id, data: i.data, valor: i.valor });
+  const quando = String(conta.atualizado || o.geradoEm || ''), b = { em: quando.slice(0, 10), hora: quando.slice(11, 16), usado: Number.isInteger(conta.usado) ? conta.usado : null, pags: pags.sort((x, y) => x.data < y.data ? -1 : 1) };
+  if (conta.velho) b.velho = true; if (conta.limite) b.limite = conta.limite;
+  b.itens = its.filter(i => !ehPg(i)).map(i => ({ id: i.id, data: i.data, desc: String(i.desc || 'Sem descrição').replace(/\s+\d+\/\d+$/, '').slice(0, 80), valor: -i.valor, ...(i.n > 1 && i.k >= 1 && i.k <= i.n ? { k: i.k, n: i.n } : {}), ...(/^\d{4}-\d\d$/.test(i.f || '') ? { f: i.f } : {}), ...(i.s ? { s: i.s } : {}), ...(i.fut ? { fut: 1 } : {}) }));
+  return b;
+}
+function espelho(c, b) {
+  const at = faturaDe(b.em, c), mais = (f, n) => iYm(ymI(f) + n), ant = mais(at, -1), fut = b.itens.filter(i => i.fut), confia = b.itens.some(i => i.s === 'F' && i.valor > 0), g = new Map();
+  const faturaDoItem = i => {
+    if (i.f) return i.f; const f0 = faturaDe(i.data, c); if (i.fut) return f0 > at || f0 === at ? f0 : at;
+    // perto do fechamento o banco diz se a compra já entrou na fatura fechada
+    if (confia && i.s && Math.abs(diasEntre(fechamento(ant, c), i.data)) <= 2) return i.s === 'A' ? at : ant;
+    // parcela: a próxima, que o banco já agendou, mostra em qual fatura esta está
+    if (i.k) { const p = fut.filter(q => q.n === i.n && q.k > i.k && Math.abs(q.valor - i.valor) <= Math.max(50, i.valor * .015)).sort((a, z) => a.k - z.k)[0]; if (p) { const f = mais(faturaDe(p.data, c), i.k - p.k); if (Math.abs(ymI(f) - ymI(f0)) <= 1 && f <= at) return f; } }
+    return f0 > at ? at : f0;
+  };
+  for (const i of b.itens) { const f = faturaDoItem(i); if (!g.has(f)) g.set(f, []); g.get(f).push(i); }
+  const soma = f => (g.get(f) || []).reduce((s, i) => s + i.valor, 0), futuras = [...g.keys()].filter(f => f > at).reduce((s, f) => s + soma(f), 0), compras = soma(at);
+  const v0 = diaEm(ymI(ant), c.vence), emCobranca = v0 >= b.em, cand = b.pags.filter(p => p.data >= fechamento(ant, c)), S = l => l.reduce((s, p) => s + p.valor, 0);
+  // pelas compras: o que foi pago depois do fechamento quita primeiro a fatura fechada
+  // antes disso, os pagamentos feitos até o vencimento da retrasada são dela
+  const f2 = mais(ant, -1), v2 = diaEm(ymI(f2), c.vence); let falta2 = soma(f2), falta = soma(ant);
+  for (const p of b.pags.filter(p => p.data < fechamento(ant, c) && p.data >= fechamento(f2, c))) if (p.data <= v2 && falta2 > 0 && p.valor <= falta2 + Math.max(100, soma(f2) * .02)) falta2 -= p.valor; else falta -= p.valor;
+  const doAnt = [], doAt = [];
+  for (const p of cand) if (p.data <= v0 && falta > 100 && p.valor <= falta + Math.max(100, soma(ant) * .02)) { falta -= p.valor; doAnt.push(p); } else doAt.push(p);
+  const conta = compras - S(doAt), contaAnt = emCobranca && !doAnt.length && !doAt.length ? Math.max(0, falta) : emCobranca && falta > 100 && !doAt.length ? falta : 0;
+  const total = b.usado == null ? null : b.usado - futuras; let pagos = doAt, fechada = 0, valor = conta, certo = false;
+  if (total != null) {
+    fechada = emCobranca ? Math.max(0, total - conta) : 0; if (fechada && !contaAnt && !doAt.length && fechada <= 100) fechada = 0; valor = total - fechada; certo = total === conta + contaAnt;
+    // procura o conjunto de pagamentos que explica o valor do banco no centavo
+    if (!fechada && compras - S(pagos) !== valor && cand.length <= 12) for (let m = 0; m < 1 << cand.length; m++) { const l = cand.filter((_, k) => m >> k & 1); if (compras - S(l) === valor) { pagos = l; certo = true; break; } }
+    // limite que o banco não atualizou e que não fecha com as compras: vale a soma das compras
+    if (b.velho && !certo) { valor = conta; fechada = contaAnt; pagos = doAt; }
+  } else fechada = contaAnt;
+  const digitado = b.conf && b.conf.fat === at ? b.conf.valor : null; if (digitado != null) valor = digitado;
+  return { at, ant, g, compras, valor, fechada, pagosAnt: doAnt, pagos, futuras, resto: compras - S(pagos) - valor, certo, digitado: digitado != null, semLimite: total == null, velho: !!b.velho && !certo };
+}
 // Junta as compras de cada cartão em uma fatura por mês. `det` tem as compras abertas; `lista` tem a fatura no lugar delas.
 // Pagamentos do cartão (c.pagos) abatem a fatura. Feitos em outro mês, aparecem naquele mês como pagamento antecipado.
 // Nas faturas já vencidas vale o que saiu da conta. O que foi pago a mais na fatura aberta vira crédito e passa para a próxima.
@@ -82,12 +130,12 @@ function comFaturas(itens, cartoes, hoje = '9999') {
   const grupo = (id, c, f) => { const k = id + '|f' + f; if (!g.has(k)) g.set(k, { c, f, id, its: [], pagos: [] }); return g.get(k); };
   for (const i of itens) {
     if (i.interna) { internas.push(i); continue; }
-    const c = i.cartao && cartoes.get(i.cartao); if (!c) { const x = i.cartao ? { ...i, cartao: null } : i; lista.push(x); det.push(x); continue; }
+    const c = i.cartao && cartoes.get(i.cartao); if (c?.banco) continue; if (!c) { const x = i.cartao ? { ...i, cartao: null } : i; lista.push(x); det.push(x); continue; }
     const f = i.fat || faturaDe(i.data, c), x = { ...i, ym: f, ...(i.tipo === 'entrada' ? { tipo: 'saida', valor: -i.valor, estorno: true } : {}) };
     det.push(x); grupo(i.cartao, c, f).its.push(x);
   }
   const tot = q => q ? q.its.reduce((s, x) => s + x.valor, 0) : 0, pg = q => q ? q.pagos.reduce((s, x) => s + x.valor, 0) : 0;
-  for (const [id, c] of cartoes) for (const p of [...(c.pagos || [])].sort((a, b) => (a.fat ? 0 : 1) - (b.fat ? 0 : 1) || (a.data < b.data ? -1 : 1))) {
+  for (const [id, c] of cartoes) if (!c.banco) for (const p of [...(c.pagos || [])].sort((a, b) => (a.fat ? 0 : 1) - (b.fat ? 0 : 1) || (a.data < b.data ? -1 : 1))) {
     const f0 = faturaDe(p.data, c), ant = iYm(ymI(f0) - 1), q = g.get(id + '|f' + ant), T = tot(q), falta = T - pg(q), dias = diasEntre(venc(ant, c), p.data);
     // depois do fechamento paga a fatura anterior, menos quando ela já teve pagamento e este é maior do que faltava
     const naAnt = dias <= 0 ? !(pg(q) > 0 && p.valor > falta + Math.max(100, T * .02)) : dias <= 7 && falta > T * .02 && p.valor >= falta / 2 && p.valor <= falta + Math.max(100, T * .02);
@@ -105,6 +153,20 @@ function comFaturas(itens, cartoes, hoje = '9999') {
     if (valor !== total) det.push({ ...base, key: key + '|a', kind: 'pgf', data: venc(f, c), ym: f, desc: valor < total ? 'Já pago antes' : 'Compras não detalhadas', valor: valor - total, pago: true });
     if (valor > 0 || total > 0) lista.push({ ...base, key, kind: 'fat', rep: 'fat', data: venc(f, c), ym: f, desc: 'Fatura ' + c.nome, valor, compras: total, jaPago: P, falta: pago ? 0 : Math.max(0, total - P), credito: sobra, saldo: vencida && pago ? 0 : total - P, pagos, pago, n: its.length });
   }
+  for (const [id, c] of cartoes) if (c.banco) {
+    const e = espelho(c, c.banco), base = { id, tipo: 'saida', cat: 'Cartão de crédito', parc: null, banco: true }; let cred = 0;
+    const poe = (f, x, its) => {
+      const key = id + '|f' + f, data = venc(f, c);
+      for (const i of its) det.push({ key: id + '|b' + i.id, id, slot: f, kind: 'compra', rep: 'nao', banco: true, data: i.data, ym: f, tipo: 'saida', desc: i.desc, valor: i.valor, cat: i.cat || 'Outros', pago: x.pago, parc: i.k ? [i.k, i.n] : null, cartao: id, estorno: i.valor < 0 });
+      const t = its.reduce((s, i) => s + i.valor, 0), v = Math.max(0, x.valor); if (v !== t) det.push({ ...base, key: key + '|a', slot: f, kind: 'pgf', rep: 'nao', data, ym: f, desc: v < t ? 'Já pago antes' : 'Compras não detalhadas', valor: v - t, pago: true });
+      lista.push({ ...base, key, slot: f, kind: 'fat', rep: 'fat', data, ym: f, desc: 'Fatura ' + c.nome, valor: v, compras: t, jaPago: 0, falta: x.pago ? 0 : v, credito: 0, saldo: x.pago ? 0 : x.valor, pagos: [], n: its.length, ...x, valor: v });
+    };
+    for (const [f, h] of Object.entries(c.hist || {})) if (f < e.ant && h.v > 0) poe(f, { valor: h.v, pago: true }, []);
+    if (e.ant >= (c.desde || e.at) || e.fechada) { const its = e.g.get(e.ant) || [], T = its.reduce((s, i) => s + i.valor, 0), pg = e.pagosAnt.reduce((s, p) => s + p.valor, 0), v = e.fechada ? e.fechada + pg : pg || c.hist?.[e.ant]?.v || T; if (v > 0) poe(e.ant, { valor: v, pago: !e.fechada, falta: e.fechada, saldo: e.fechada, jaPago: pg, pagos: e.pagosAnt }, its); }
+    const resto = e.resto ? [{ id: 'resto', data: c.banco.em, valor: e.resto, resto: true }] : [], ats = e.g.get(e.at) || [];
+    if (ats.length || e.valor) { poe(e.at, { valor: e.valor, pago: e.valor <= 0, falta: Math.max(0, e.valor), saldo: e.valor, credito: Math.max(0, -e.valor), jaPago: e.compras - e.valor, pagos: [...e.pagos, ...resto], aberta: true }, ats); cred = Math.max(0, -e.valor); }
+    for (const f of [...e.g.keys()].filter(f => f > e.at).sort()) { const its = e.g.get(f), T = its.reduce((s, i) => s + i.valor, 0), u = Math.min(cred, Math.max(0, T)); cred -= u; poe(f, { valor: T - u, pago: false, saldo: T - u, jaPago: u, pagos: u ? [{ id: 'credito', data: venc(e.at, c), valor: u, credito: true }] : [] }, its); }
+  }
   const ord = (a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : String(a.desc).localeCompare(String(b.desc));
   return { lista: lista.sort(ord), det: det.sort(ord), internas: internas.sort(ord) };
 }
@@ -119,4 +181,4 @@ function paresInternos(ls) {
   }
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { paresInternos, faturaDe, fechamento, comFaturas, ymI, iYm, diaEm, diasEntre, tempo, amortizar, parcelaDe, taxaDe, gerar };
+if (typeof module !== 'undefined') module.exports = { montaBanco, espelho, paresInternos, faturaDe, fechamento, comFaturas, ymI, iYm, diaEm, diasEntre, tempo, amortizar, parcelaDe, taxaDe, gerar };

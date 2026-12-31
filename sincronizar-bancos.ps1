@@ -30,6 +30,12 @@ function Dia($d) {
     return [DateTimeOffset]::Parse($s, [Globalization.CultureInfo]::InvariantCulture).ToOffset([TimeSpan]::FromHours(-3)).ToString('yyyy-MM-dd')
 }
 
+# data e hora no horario de Brasilia
+function Hora($d) {
+    if ($d -is [datetime]) { $s = $d.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss'Z'") } else { $s = [string]$d }
+    return [DateTimeOffset]::Parse($s, [Globalization.CultureInfo]::InvariantCulture).ToOffset([TimeSpan]::FromHours(-3)).ToString('yyyy-MM-ddTHH:mm')
+}
+
 function Configurar {
     Write-Host ''
     Write-Host 'Configurar os bancos (so na primeira vez)' -ForegroundColor Magenta
@@ -57,15 +63,21 @@ try {
     try { $k = (Chamar 'POST' "$api/auth" @{ clientId = $cfg.Id; clientSecret = (Texto $cfg.Segredo) }).apiKey }
     catch { throw 'O Pluggy nao aceitou as chaves, ou esta sem internet. Para trocar as chaves, rode de novo e aperte C.' }
 
-    # do primeiro dia do mes passado ate hoje; o Gestor ignora o que ja entrou
-    $de = (Get-Date -Day 1).AddMonths(-1).ToString('yyyy-MM-dd')
+    # do primeiro dia de dois meses atras ate hoje
+    $de = (Get-Date -Day 1).AddMonths(-2).ToString('yyyy-MM-dd')
     $hoje = (Get-Date).ToString('yyyy-MM-dd')
     $contas = @(); $total = 0; $falhas = 0; $grupo = 0
     foreach ($item in @($cfg.Itens)) {
         $grupo++
         try {
-            $nome = 'Banco'
-            try { $x = Chamar 'GET' "$api/items/$item" $null $k; if ($x.connector.name) { $nome = [string]$x.connector.name } } catch { }
+            $nome = 'Banco'; $quando = ''; $velho = $false
+            try {
+                $x = Chamar 'GET' "$api/items/$item" $null $k
+                if ($x.connector.name) { $nome = [string]$x.connector.name }
+                if ($x.lastUpdatedAt) { $quando = Hora $x.lastUpdatedAt }
+                # o banco pode nao ter atualizado os dados do cartao desta vez
+                if ($x.statusDetail -and $x.statusDetail.creditCards -and $x.statusDetail.creditCards.isUpdated -eq $false) { $velho = $true }
+            } catch { }
             foreach ($c in @((Chamar 'GET' "$api/accounts?itemId=$item" $null $k).results)) {
                 if (-not $c) { continue }
                 $rot = $nome; if ($nome -match 'pluggy|^Banco$' -and $c.name) { $rot = [string]$c.name }
@@ -74,12 +86,22 @@ try {
                 # cartao: descobre a fatura de cada compra e busca tambem as parcelas que ainda vao cair
                 $faturas = @{}
                 if ($cartao) { try { foreach ($b in @((Chamar 'GET' "$api/bills?accountId=$($c.id)" $null $k).results)) { if ($b.id -and $b.dueDate) { $faturas[[string]$b.id] = (Dia $b.dueDate).Substring(0, 7) } } } catch { } }
-                $ate = $hoje; if ($cartao) { $ate = (Get-Date).AddMonths(13).ToString('yyyy-MM-dd') }
-                $movs = @(); $q = "?accountId=$($c.id)&dateFrom=$de&dateTo=$ate"
+                # no cartao, busca tambem as parcelas dos proximos 5 anos, um ano por vez
+                $trechos = @("dateFrom=$de&dateTo=$hoje")
+                if ($cartao) {
+                    $trechos = @("dateFrom=$de&dateTo=$((Get-Date).AddMonths(12).ToString('yyyy-MM-dd'))")
+                    foreach ($a in 1..4) { $trechos += "dateFrom=$((Get-Date).AddMonths(12 * $a).AddDays(1).ToString('yyyy-MM-dd'))&dateTo=$((Get-Date).AddMonths(12 * $a + 12).ToString('yyyy-MM-dd'))" }
+                }
+                $movs = @(); $vistos = @{}; $nt = 0
+                foreach ($trecho in $trechos) {
+                $nt++; $q = "?accountId=$($c.id)&$trecho"; $achou = 0
                 for ($n = 0; $q -and $n -lt 40; $n++) {
                     $r = Chamar 'GET' "$api/v2/transactions$q" $null $k
                     foreach ($t in @($r.results)) {
                         if (-not $t) { continue }
+                        $achou++
+                        if ($vistos.ContainsKey([string]$t.id)) { continue }
+                        $vistos[[string]$t.id] = 1
                         if ($c.type -ne 'CREDIT' -and $t.status -eq 'PENDING') { continue }
                         $cc = $t.creditCardMetadata
                         $parcela = $cc -and [int]$cc.totalInstallments -gt 1 -and [int]$cc.installmentNumber -ge 1
@@ -99,9 +121,18 @@ try {
                     }
                     $q = $r.next
                 }
+                if ($nt -gt 1 -and $achou -eq 0) { break }
+                }
                 $total += @($movs | Where-Object { -not $_.fut }).Count
                 Write-Host ("  {0}: {1} movimentacoes" -f $rot, @($movs | Where-Object { -not $_.fut }).Count)
                 $info = [ordered]@{ conta = $rot; grupo = $grupo; tipo = [string]$c.type; itens = @($movs) }
+                if ($quando) { $info.atualizado = $quando }
+                if ($cartao) {
+                    if ($velho) { $info.velho = $true }
+                    # limite usado: compras em aberto mais todas as parcelas que ainda vao cair
+                    if ($null -ne $c.balance) { $info.usado = [long][Math]::Round([decimal]$c.balance * 100) }
+                    elseif ($c.creditData -and $null -ne $c.creditData.creditLimit -and $null -ne $c.creditData.availableCreditLimit) { $info.usado = [long][Math]::Round(([decimal]$c.creditData.creditLimit - [decimal]$c.creditData.availableCreditLimit) * 100) }
+                }
                 if ($c.type -eq 'CREDIT' -and $c.creditData) {
                     if ($c.creditData.balanceDueDate) { $info.vence = [int](Dia $c.creditData.balanceDueDate).Substring(8, 2) }
                     if ($c.creditData.balanceCloseDate) { $info.fecha = [int](Dia $c.creditData.balanceCloseDate).Substring(8, 2) }
@@ -120,7 +151,7 @@ try {
     [IO.File]::WriteAllText($tmp, $txt, (New-Object Text.UTF8Encoding($false)))
     Move-Item -Path $tmp -Destination (Join-Path $dir 'bancos.json') -Force
     Write-Host ''
-    Write-Host "Pronto! $total movimentacoes lidas. Abra o Gestor e clique em Revisar." -ForegroundColor Green
+    Write-Host "Pronto! $total movimentacoes lidas. Abra o Gestor: os cartoes se acertam sozinhos." -ForegroundColor Green
     if ($falhas) { Write-Host 'Os bancos que falharam ficaram de fora desta vez.' -ForegroundColor Yellow }
 }
 catch {

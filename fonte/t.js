@@ -29,3 +29,24 @@ A.equal(q('2027-01').falta,370000);A.equal(q('2027-01').credito,0);
 q=fat([S('a',100000,'2026-12-01','n')],cs('n',{fecha:10,vence:18,pagos:[{id:'1',data:'2026-12-14',valor:100000}]}));A.equal(q('2026-12').pago,true);
 const P=(id,tipo,valor,data,conta,desc)=>({id,tipo,valor,data,conta,desc});
 A.deepEqual(c.paresInternos([P('s','saida',100,'2026-12-01','A','Pix enviado Fulano Teste'),P('e','entrada',100,'2026-12-01','B','Transferência Recebida|FULANO TESTE'),P('x','entrada',100,'2026-12-01','C','Pix recebido Maria'),P('y','saida',100,'2026-12-01','C','Pix enviado Fulano Teste')]).length,1);console.log('pagamentos ok')}
+{ // cartão ligado ao banco (valores inventados): limite usado − parcelas futuras
+const cd={nome:'X',fecha:8,vence:13},p=(id,data,valor,o={})=>({id,data,desc:id,valor:-valor,...o}),mk=(at,usado,itens,conta=[],o={})=>{const a={conta:'X (cartao)',tipo:'CREDIT',grupo:1,atualizado:at+'T10:00',usado,itens,...o};return c.montaBanco({contas:[a,{conta:'X',tipo:'BANK',grupo:1,itens:conta}]},a)};
+const T=[p('ant','2026-11-20',90000,{s:'F'}),p('tv1','2026-12-20',10000,{k:1,n:3,s:'A'}),p('merc','2026-12-22',25000,{s:'A'}),p('fecha','2026-12-08',5000,{s:'A'}),p('tv2','2027-02-04',10000,{k:2,n:3,fut:1}),p('tv3','2027-03-04',10000,{k:3,n:3,fut:1})],pgA={id:'c1',data:'2026-12-13',valor:-90000,desc:'Pagamento de fatura'};
+const ver=(b,h)=>{const e=c.espelho(cd,b),f=c.comFaturas([],new Map([['x',{...cd,banco:b,desde:'2027-01'}]]),h||b.em),z=(l,m)=>l.filter(i=>i.ym===m).reduce((s,i)=>s+i.valor,0);for(const m of ['2026-12','2027-01','2027-02','2027-03'])A.equal(z(f.lista,m),z(f.det,m),m);return {e,f,g:m=>f.lista.find(i=>i.kind==='fat'&&i.ym===m)}};
+let x=ver(mk('2026-12-30',60000,T,[pgA]));A.equal(x.e.valor,40000);A.equal(x.e.certo,true);A.equal(x.e.resto,0);A.equal(x.g('2027-01').falta,40000);A.equal(x.g('2027-02').falta,10000);
+// o mesmo pagamento na conta e no cartão conta uma vez; desconto que o banco não detalha aparece como resto
+const adi={id:'c2',data:'2026-12-27',valor:-8000,desc:'Pagamento de fatura'},rec={id:'k2',data:'2026-12-27',valor:8000,desc:'Pagamento recebido'};
+x=ver(mk('2026-12-30',52000,[...T,rec],[pgA,adi]));A.equal(x.e.valor,32000);A.equal(x.e.pagos.length,1);A.equal(x.e.certo,true);
+x=ver(mk('2026-12-30',49000,[...T,rec],[pgA,adi]));A.equal(x.e.valor,29000);A.equal(x.e.resto,3000);A.equal(x.g('2027-01').falta,29000);
+// crédito: pagou mais que a fatura; abate a próxima
+x=ver(mk('2026-12-30',15000,T,[pgA,{id:'c3',data:'2026-12-12',valor:-45000,desc:'Pagamento de fatura'}]));A.equal(x.e.valor,-5000);A.equal(x.g('2027-01').credito,5000);A.equal(x.g('2027-01').valor,0);A.equal(x.g('2027-02').falta,5000);
+// fatura fechada e ainda não paga, com compra nova na seguinte; depois, paga
+const N=[...T.map(i=>i.id==='tv2'?i:i),p('nova','2027-01-09',7000,{s:'A'})];
+x=ver(mk('2027-01-10',67000,N,[pgA]));A.equal(x.e.at,'2027-02');A.equal(x.e.fechada,40000);A.equal(x.g('2027-01').falta,40000);A.equal(x.g('2027-02').falta,17000);
+x=ver(mk('2027-01-13',27000,N,[pgA,{id:'c4',data:'2027-01-12',valor:-40000,desc:'Pagamento de fatura'}]));A.equal(x.e.fechada,0);A.equal(x.g('2027-01').pago,true);A.equal(x.g('2027-01').valor,40000);A.equal(x.g('2027-02').falta,17000);
+// limite velho que não fecha: usa as compras e avisa; valor digitado manda
+x=ver(mk('2026-12-30',58000,T,[pgA],{velho:true}));A.equal(x.e.valor,40000);A.equal(x.e.velho,true);
+let b=mk('2026-12-30',60000,T,[pgA]);b.conf={fat:'2027-01',valor:41234};x=ver(b);A.equal(x.g('2027-01').falta,41234);
+x=ver(mk('2026-12-30',undefined,T,[pgA]));A.equal(x.e.valor,40000);
+// antes do limite de 5 anos as parcelas longas também saem da fatura atual
+console.log('espelho ok')}
