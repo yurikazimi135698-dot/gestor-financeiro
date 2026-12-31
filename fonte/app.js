@@ -30,7 +30,7 @@ const S = { tab: 'lancamentos', ym: ymHoje(), f: 'todos', cat: '', ord: 'data', 
 let L = new Map(), E = new Map(), C = new Map(), db = null, dl = null, live = false, demo = false, fail = '', real = null, realC = null;
 const col = c => c === 'lancamentos' ? L : c === 'ajustes' ? C : E, pend = new Map(), fila = new Map();
 let cache = null;
-function itens(ate) { const h = Math.max(ate, ymI(ymHoje()) + 13); if (!cache || cache.h < h) cache = { h, ...comFaturas(gerar(L, E, h), cartoes()) }; return cache.lista; }
+function itens(ate) { const h = Math.max(ate, ymI(ymHoje()) + 13); if (!cache || cache.h < h) cache = { h, ...comFaturas(gerar(L, E, h), cartoes(), hoje()) }; return cache.lista; }
 // com as compras do cartão abertas, cada uma no mês em que a fatura vence
 const itensDet = ate => (itens(ate), cache.det), hz = () => Math.max(ymI(S.ym), S.fat ? ymI(S.fat) : 0) + 24;
 function cartoes() { const m = new Map(); for (const [k, d] of C) if (k.startsWith('cartao-')) m.set(k.slice(7), d); return m; }
@@ -116,7 +116,8 @@ function venc(i) {
   return n === 0 ? 'vence hoje' : n === 1 ? 'vence amanhã' : n <= 30 ? `em ${n} dias` : 'vence ' + dataBR(i.data).slice(0, 5);
 }
 const atras = i => !i.pago && i.data < hoje();
-const sit = i => i.pago ? (i.tipo === 'entrada' ? 'Recebido' : 'Pago') : atras(i) ? 'Atrasado' : i.tipo === 'entrada' ? 'A receber' : 'A pagar';
+const sit = i => i.interna ? 'Não conta' : i.credito ? 'Crédito' : i.pago ? (i.tipo === 'entrada' ? 'Recebido' : 'Pago') : atras(i) ? 'Atrasado' : i.tipo === 'entrada' ? 'A receber' : 'A pagar';
+const acheInt = () => { const ls = [...L].filter(([, d]) => d.conta && d.ext && !d.cartao && d.rep === 'nao' && d.interna === undefined).map(([id, d]) => ({ id, ...d })); return paresInternos(ls); };
 const FILT = { todos: ['Todos', () => 1], pagar: ['A pagar', i => i.tipo === 'saida' && !i.pago], pagos: ['Pagos', i => i.tipo === 'saida' && i.pago], entradas: ['Entradas', i => i.tipo === 'entrada'] };
 const isS = i => i.tipo === 'saida', isE = i => i.tipo === 'entrada';
 
@@ -147,26 +148,28 @@ function spark(v) {
 }
 function painel(m = doMes(S.ym)) {
   const nq = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), base = m.filter(i => (!S.cat || i.cat === S.cat) && (!S.q || nq(i.desc + ' ' + i.cat).includes(nq(S.q))));
-  const v = base.filter(FILT[S.f][1]); if (S.ord === 'valor') v.sort((a, b) => b.valor - a.valor);
+  const nInt = cache.internas.filter(i => i.ym === S.ym); if (S.f === 'internas' && !nInt.length) S.f = 'todos';
+  const v = S.f === 'internas' ? [...nInt] : base.filter(FILT[S.f][1]); if (S.ord === 'valor') v.sort((a, b) => b.valor - a.valor);
   let s = v.find(i => i.key === S.sel); if (!s && !narrow.matches) s = v.find(i => !i.pago) || v[0];
-  const li = i => `<div class="it ${i === s ? 'sel' : ''}"><button class="chk" data-a="pagar" data-v="${esc(i.key)}" data-k="c${esc(i.key)}" aria-pressed="${i.pago}" ${i.kind === 'extra' || i.kind === 'pgf' ? 'disabled' : ''} aria-label="${isE(i) ? 'Recebido' : 'Pago'}: ${esc(i.desc)}"><i>${ic('ok')}</i></button><button class="open" data-a="sel" data-v="${esc(i.key)}" data-k="o${esc(i.key)}" aria-expanded="${i === s}"><span class="t"><b>${esc(i.desc)}</b><small>${venc(i)}${i.parc ? ` · ${i.parc[0]} de ${i.parc[1]}` : ''}</small></span><span class="pill ${atras(i) ? 'late' : ''}">${sit(i)}</span><span class="vl ${i.tipo === 'entrada' ? 'in' : ''}">${isE(i) ? '+ ' : ''}${brl(i.valor)}</span></button></div>`;
+  const li = i => `<div class="it ${i === s ? 'sel' : ''}">${i.interna ? '<span style="width:10px"></span>' : ''}<button class="chk" ${i.interna ? 'hidden' : ''} data-a="pagar" data-v="${esc(i.key)}" data-k="c${esc(i.key)}" aria-pressed="${i.pago}" ${i.kind === 'extra' || i.kind === 'pgf' ? 'disabled' : ''} aria-label="${isE(i) ? 'Recebido' : 'Pago'}: ${esc(i.desc)}"><i>${ic('ok')}</i></button><button class="open" data-a="sel" data-v="${esc(i.key)}" data-k="o${esc(i.key)}" aria-expanded="${i === s}"><span class="t"><b>${esc(i.desc)}</b><small>${venc(i)}${i.parc ? ` · ${i.parc[0]} de ${i.parc[1]}` : ''}</small></span><span class="pill ${atras(i) ? 'late' : ''}">${sit(i)}</span><span class="vl ${i.tipo === 'entrada' ? 'in' : ''}">${i.credito && !i.valor ? '−' + brl(i.credito) : (isE(i) ? '+ ' : '') + brl(i.valor)}</span></button></div>`;
   const sum = `<div class="sum"><div>Entradas<b>${brl(soma(v, isE))}</b></div><div>Saídas<b>${brl(soma(v, isS))}</b></div><div>Resultado<b>${brl(soma(v, isE) - soma(v, isS))}</b></div></div>`;
-  $('panel').innerHTML = `<div class="tabs">${Object.entries(FILT).map(([k, [n, f]]) => `<button data-a="filtro" data-v="${k}" data-k="f${k}" aria-pressed="${S.f === k}">${n}<em>${base.filter(f).length}</em></button>`).join('')}</div>` +
-    (v.length ? `<div class="split"><div><div class="list">${v.map(i => li(i) + (i === s && narrow.matches ? det(i, m) : '')).join('')}</div>${narrow.matches ? sum : ''}</div>${narrow.matches ? '' : `<div>${s ? det(s, m) : ''}${sum}</div>`}</div>`
+  $('panel').innerHTML = `<div class="tabs">${Object.entries(FILT).map(([k, [n, f]]) => `<button data-a="filtro" data-v="${k}" data-k="f${k}" aria-pressed="${S.f === k}">${n}<em>${base.filter(f).length}</em></button>`).join('')}${nInt.length ? `<button data-a="filtro" data-v="internas" data-k="finternas" aria-pressed="${S.f === 'internas'}">Entre contas<em>${nInt.length}</em></button>` : ''}</div>` +
+    (S.f === 'internas' ? '<p class="avi">Dinheiro que só mudou de uma conta sua para outra. Não conta como entrada nem como gasto.</p>' : '') + (v.length ? `<div class="split"><div><div class="list">${v.map(i => li(i) + (i === s && narrow.matches ? det(i, m) : '')).join('')}</div>${narrow.matches ? sum : ''}</div>${narrow.matches ? '' : `<div>${s ? det(s, m) : ''}${sum}</div>`}</div>`
       : `<div class="none"><b>${m.length ? 'Nada com esse filtro' : 'Nenhum lançamento em ' + mes(S.ym)}</b>${m.length ? 'Troque a aba, a categoria ou a busca.' : 'Lance uma conta, uma compra ou uma entrada.'}<br>${m.length ? '' : `<button class="btn w" data-a="novo">${ic('mais')}Novo lançamento</button>`}</div>`);
   const ls = $('panel').querySelector('.list'), r = ls?.querySelector('.it.sel'); if (r && !narrow.matches) { const y = r.offsetTop - ls.offsetTop; if (y + r.offsetHeight > ls.clientHeight) ls.scrollTop = y - ls.clientHeight / 2; }
 }
 const REP = { nao: 'Uma vez', mes: 'Todo mês', ano: 'Todo ano', emp: 'Empréstimo', fat: 'Fatura' };
 function det(i, m) {
   const ts = soma(m, isS), pc = isS(i) && ts ? Math.round(i.valor / ts * 100) : 0; let extra = '';
-  if (i.kind === 'fat' && i.jaPago && !i.pago) extra = `<p style="margin-bottom:14px">Compras de ${brl(i.compras)}, já pagou ${brl(i.jaPago)}. <b style="color:#fff">Falta ${brl(i.falta)}</b></p>`;
+  if (i.credito) extra = `<p style="margin-bottom:14px">Compras de ${brl(i.compras)}, já pagou ${brl(i.jaPago)}. <b style="color:#fff">Sobram ${brl(i.credito)} de crédito</b>, que abatem as próximas compras.</p>`;
+  else if (i.kind === 'fat' && i.jaPago && !i.pago) extra = `<p style="margin-bottom:14px">Compras de ${brl(i.compras)}, já pagou ${brl(i.jaPago)}. <b style="color:#fff">Falta ${brl(i.falta)}</b></p>`;
   if (i.rep !== 'nao') {
     const c = ymI(i.ym), sr = itens(c + 9).filter(x => x.id === i.id && x.kind === i.kind), p = sr.findIndex(x => x.key === i.key), de = Math.max(0, Math.min(p - 3, sr.length - 8)), j = sr.slice(de, de + 8);
     extra += `<p>Nos outros meses</p><div class="dots">${j.map(x => `<span class="${x.pago ? 'ok' : ''} ${x.key === i.key ? 'cur' : ''}">${mesC(x.ym).replace('/20', '/')}${x.pago ? ' ✓' : ''}</span>`).join('')}</div>`;
   } else if (pc) extra = `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Peso nas saídas do mês</p><b>${pc}%</b></div><div class="bar"><i style="width:${pc}%"></i></div>`;
   return `<div class="det"><div class="hd"><span class="bigic">${icCat(i)}</span><div><h2>${esc(i.desc)}</h2><p>${esc(i.cat)}</p></div><span class="pill ${atras(i) ? 'late' : ''}">${sit(i)}</span></div>
-<div class="sq"><div><b>${brl(i.valor)}</b>Valor</div><div><b>${dataBR(i.data).slice(0, 5)}</b>${isE(i) ? 'Entra em' : 'Vencimento'}</div><div><b>${i.parc ? `${i.parc[0]} de ${i.parc[1]}` : REP[i.rep]}</b>${i.parc ? 'Parcela' : 'Repetição'}</div></div>${extra}
-<div class="acts">${i.kind === 'extra' || i.kind === 'pgf' ? '' : `<button class="btn w" data-a="pagar" data-v="${esc(i.key)}" data-k="d">${i.pago ? (isE(i) ? 'Marcar como não recebido' : 'Marcar como não pago') : isE(i) ? 'Marcar como recebido' : 'Marcar como pago'}</button>`}${i.kind === 'pgf' ? `<button class="btn g" data-a="verfat" data-v="${esc(i.id + '|f' + i.slot)}" data-k="e">Ver fatura</button>` : i.kind === 'fat' ? `<button class="btn g" data-a="verfat" data-v="${esc(i.key)}" data-k="e">Ver ${i.n} compra${i.n > 1 ? 's' : ''}</button>` : i.kind === 'lanc' ? `<button class="btn g" data-a="edit" data-v="${esc(i.key)}" data-k="e">${ic('lapis')}Editar</button><button class="ic g" data-a="del" data-v="${esc(i.key)}" data-k="x" aria-label="Excluir">${ic('lixo')}</button>` : `<button class="btn g" data-a="veremp" data-v="${esc(i.id)}" data-k="e">Ver empréstimo</button>`}</div></div>`;
+<div class="sq"><div><b>${i.credito && !i.valor ? '−' + brl(i.credito) : brl(i.valor)}</b>Valor</div><div><b>${dataBR(i.data).slice(0, 5)}</b>${isE(i) ? 'Entra em' : 'Vencimento'}</div><div><b>${i.parc ? `${i.parc[0]} de ${i.parc[1]}` : REP[i.rep]}</b>${i.parc ? 'Parcela' : 'Repetição'}</div></div>${extra}
+<div class="acts">${i.interna ? `<button class="btn w" data-a="interna" data-v="${esc(i.key)}" data-k="in">Voltar a contar</button>` : ''}${i.kind === 'extra' || i.kind === 'pgf' || i.interna || i.credito ? '' : `<button class="btn w" data-a="pagar" data-v="${esc(i.key)}" data-k="d">${i.pago ? (isE(i) ? 'Marcar como não recebido' : 'Marcar como não pago') : isE(i) ? 'Marcar como recebido' : 'Marcar como pago'}</button>`}${i.kind === 'pgf' ? `<button class="btn g" data-a="verfat" data-v="${esc(i.id + '|f' + i.slot)}" data-k="e">Ver fatura</button>` : i.kind === 'fat' ? `<button class="btn g" data-a="verfat" data-v="${esc(i.key)}" data-k="e">Ver ${i.n} compra${i.n > 1 ? 's' : ''}</button>` : i.kind === 'lanc' ? `<button class="btn g" data-a="edit" data-v="${esc(i.key)}" data-k="e">${ic('lapis')}Editar</button><button class="ic g" data-a="del" data-v="${esc(i.key)}" data-k="x" aria-label="Excluir">${ic('lixo')}</button>${i.conta && !i.interna ? `<button class="btn g" data-a="interna" data-v="${esc(i.key)}" data-k="in">É entre minhas contas</button>` : ''}` : `<button class="btn g" data-a="veremp" data-v="${esc(i.id)}" data-k="e">Ver empréstimo</button>`}</div></div>`;
 }
 
 /* ---------- dashboards ---------- */
@@ -332,7 +335,7 @@ function parcelado({ nome, v, n, inicio, cat, cartao, pagas, parc, ext, fat1 }, 
   if (pagas == null) { pagas = 0; while (pagas < n) { const d = diaEm(ymI(inicio) + pagas, +inicio.slice(8)); const f = cd && (fat1 ? iYm(ymI(fat1) + pagas) : faturaDe(d, cd)); if (cd ? cd.faturas?.[f] !== true && diaEm(ymI(f), cd.vence) >= hoje() : d >= hoje()) break; pagas++; } }
   return { nome: nome.slice(0, 60), calc: 'juros', valor: v * n, taxa: 0, parcela: v, n, inicio, pagas, extras: [], cat, ...(cartao ? { cartao } : {}), ...(parc ? { parc } : {}), ...(ext ? { ext } : {}), ...(fat1 ? { fat1 } : {}) };
 }
-const marca = d => d?.ext ? { ext: d.ext, ...(d.conta ? { conta: d.conta } : {}) } : {};
+const marca = d => d?.ext ? { ext: d.ext, ...(d.interna !== undefined ? { interna: d.interna } : {}), ...(d.conta ? { conta: d.conta } : {}) } : {};
 // lê o formulário e devolve o que gravar, ou o que falta
 function monta() {
   const ok = d => /^\d{4}-\d\d-\d\d$/.test(d) && d > '1990' && d < '2100';
@@ -405,23 +408,39 @@ function telaCart() {
   const cs = [...cartoes()], topo = b => `<div class="top"><div class="sp"><h1>Cartões</h1><p class="sub">${cs.length ? 'Os gastos de cada fatura, compra por compra' : 'Veja os gastos separados por cartão e por fatura'}</p></div>${b}</div>`;
   if (!cs.length) { main.innerHTML = topo('') + `<section class="panel"><div class="none"><b>Nenhum cartão cadastrado</b>Cadastre o cartão com o dia em que a fatura vence. Depois importe a fatura ou lance as compras.<br><button class="btn w" data-a="novocard">${ic('mais')}Cadastrar cartão</button> <button class="btn w" data-a="extrato">${ic('sobeArq')}Importar fatura</button></div></section>`; return; }
   const [id, c] = cs.find(x => x[0] === S.card) || cs[0], h0 = ymI(ymHoje()) + 13, lst = itens(h0), aberta = faturaDe(hoje(), c); S.card = id;
-  const meu = lst.filter(i => i.kind === 'fat' && i.id === id); S.fat ||= meu.find(i => !i.pago)?.slot || aberta;
+  const meu = lst.filter(i => i.kind === 'fat' && i.id === id); S.fat ||= meu.find(i => !i.pago || i.credito)?.slot || aberta;
   const f = S.fat, H = Math.max(h0, ymI(f) + 8), det = itensDet(H).filter(i => i.cartao === id), fat = itens(H).find(i => i.key === id + '|f' + f), its = det.filter(i => i.ym === f).sort((a, b) => a.data < b.data ? 1 : -1);
-  const P = fat?.jaPago || 0, liq = fat && !fat.pago && P ? fat.falta : null, tot = k => det.reduce((s, i) => s + (i.ym === k ? i.valor : 0), 0), ven = diaEm(ymI(f), c.vence), fec = fechamento(f, c), T = tot(f), fut = det.filter(i => i.kind === 'emp' && i.ym > f).reduce((s, i) => s + i.valor, 0), px = iYm(ymI(f) + 1);
+  const P = fat?.jaPago || 0, liq = fat && P && (fat.credito || !fat.pago) ? fat.saldo : null, neg = q => (q < 0 ? '−' : '') + brl(Math.abs(q)), tot = k => det.reduce((s, i) => s + (i.ym === k ? i.valor : 0), 0), ven = diaEm(ymI(f), c.vence), fec = fechamento(f, c), T = tot(f), fut = det.filter(i => i.kind === 'emp' && i.ym > f).reduce((s, i) => s + i.valor, 0), px = iYm(ymI(f) + 1);
   const win = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map(d => iYm(ymI(f) + d)), mx = Math.max(1, ...win.map(tot)), g = {}; its.forEach(i => g[i.cat] = (g[i.cat] || 0) + i.valor);
   const emAberto = itens(H).filter(i => i.kind === 'fat' && i.id === id && !i.pago).reduce((q, i) => q + i.jaPago, 0), cat = Object.entries(g).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), uso = c.limite ? det.filter(i => !i.pago && (i.kind === 'emp' || i.rep === 'nao' || i.ym <= aberta)).reduce((s, i) => s + i.valor, 0) - emAberto : 0, up = c.limite ? Math.round(uso / c.limite * 100) : 0;
-  const FC = { todas: ['Todas', () => 1], vista: ['À vista', i => i.kind !== 'emp'], parc: ['Parceladas', i => i.kind === 'emp'] }, v = its.filter(FC[S.cf][1]), st = !fat ? 'Sem gastos' : fat.pago ? 'Paga' : ven < hoje() ? 'Atrasada' : hoje() < fec ? 'Aberta' : 'Fechada', n = diasEntre(hoje(), ven);
+  const FC = { todas: ['Todas', () => 1], vista: ['À vista', i => i.kind !== 'emp'], parc: ['Parceladas', i => i.kind === 'emp'] }, v = its.filter(FC[S.cf][1]), st = !fat ? 'Sem gastos' : fat.credito ? 'Com crédito' : fat.pago ? 'Paga' : ven < hoje() ? 'Atrasada' : hoje() < fec ? 'Aberta' : 'Fechada', n = diasEntre(hoje(), ven);
   main.innerHTML = topo(`<button class="btn" data-a="extrato" data-v="${esc(id)}" data-k="ci">${ic('sobeArq')}Importar fatura</button><button class="btn p" data-a="compra" data-k="cn">${ic('mais')}Nova compra</button>`) +
-`<div class="ccs">${cs.map(([k, x], i) => { const a = faturaDe(hoje(), x), q = itens(h0).find(y => y.key === k + '|f' + a); return `<button class="cc" style="--c:linear-gradient(135deg,${CORES[i % 6]})" data-a="selcard" data-v="${esc(k)}" data-k="cc${esc(k)}" aria-pressed="${k === id}"><span class="chip"></span><b>${esc(x.nome)}</b><small>Fatura de ${mesC(a)}</small><strong>${brl(q ? (q.pago ? q.compras : q.falta) : 0)}</strong></button>`; }).join('')}<button class="cc nv" data-a="novocard" data-k="ccn">${ic('mais')}Novo cartão</button></div>
-<section class="k3"><div class="card"><p class="sub">${liq != null ? 'Falta pagar da fatura de ' : 'Fatura de '}${mesC(f)}</p><div class="num">${brl(liq ?? T)}</div></div><div class="card"><p class="sub">Já lançado na fatura de ${mesC(px)}</p><div class="num">${brl(tot(px))}</div></div><div class="card"><p class="sub">Parcelas que ainda vêm depois</p><div class="num">${brl(fut)}</div></div></section>
+`<div class="ccs">${cs.map(([k, x], i) => { const a = faturaDe(hoje(), x), q = itens(h0).find(y => y.key === k + '|f' + a); return `<button class="cc" style="--c:linear-gradient(135deg,${CORES[i % 6]})" data-a="selcard" data-v="${esc(k)}" data-k="cc${esc(k)}" aria-pressed="${k === id}"><span class="chip"></span><b>${esc(x.nome)}</b><small>Fatura de ${mesC(a)}</small><strong>${q?.credito ? '−' + brl(q.credito) : brl(q ? (q.pago ? q.compras : q.falta) : 0)}</strong></button>`; }).join('')}<button class="cc nv" data-a="novocard" data-k="ccn">${ic('mais')}Novo cartão</button></div>
+<section class="k3"><div class="card"><p class="sub">${liq == null ? 'Fatura de ' : liq < 0 ? 'Crédito na fatura de ' : 'Falta pagar da fatura de '}${mesC(f)}</p><div class="num">${neg(liq ?? T)}</div></div><div class="card"><p class="sub">Já lançado na fatura de ${mesC(px)}</p><div class="num">${brl(tot(px))}</div></div><div class="card"><p class="sub">Parcelas que ainda vêm depois</p><div class="num">${brl(fut)}</div></div></section>
 <section class="card fats"><div class="row"><button class="ic" data-a="fatura" data-v="${iYm(ymI(f) - 1)}" data-k="fa" aria-label="Fatura anterior">${ic('esq')}</button><h2 class="sp" style="text-align:center">Fatura de ${mes(f)}</h2><button class="ic" data-a="fatura" data-v="${px}" data-k="fp" aria-label="Próxima fatura">${ic('dir')}</button></div><div class="mini big9">${win.map(k => `<button class="${k === f ? 'on' : k > aberta ? 'fu' : ''}" data-a="fatura" data-v="${k}" data-k="fm${k}" data-tip="${mesC(k)}|${brl(tot(k))}" aria-label="Fatura de ${mes(k)}, ${brl(tot(k))}"><i style="height:${Math.max(0, tot(k)) / mx * 74}%"></i><span>${M3[k.slice(5) - 1]}</span></button>`).join('')}</div></section>
 <section class="panel" style="margin-top:18px"><div class="tabs">${Object.entries(FC).map(([k, [t, fn]]) => `<button data-a="cfiltro" data-v="${k}" data-k="cf${k}" aria-pressed="${S.cf === k}">${t}<em>${its.filter(fn).length}</em></button>`).join('')}</div>
 <div class="split"><div class="list">${v.length ? v.map(i => `<div class="it"><button class="open" style="padding-left:8px" data-a="abrec" data-v="${esc(i.key)}" data-k="co${esc(i.key)}"><span class="cic">${icCat(i)}</span><span class="t"><b>${esc(i.desc)}</b><small>${dataBR(i.data).slice(0, 5)} · ${esc(i.cat)}</small></span>${i.parc ? `<span class="pill" style="display:block!important">${i.parc[0]} de ${i.parc[1]}</span>` : ''}<span class="vl ${i.valor < 0 ? 'in' : ''}">${i.valor < 0 ? '+ ' : ''}${brl(Math.abs(i.valor))}</span></button></div>`).join('') : `<div class="none"><b>Nenhuma compra aqui</b>Importe a fatura ou lance uma compra neste cartão.</div>`}</div>
 <div class="det"><div class="hd"><span class="bigic">${ic('cartao')}</span><div><h2>${esc(c.nome)}</h2><p>Fecha dia ${c.fecha} e vence dia ${c.vence}</p></div><span class="pill ${st === 'Atrasada' ? 'late' : ''}">${st}</span></div>
-<div class="hero" style="margin-bottom:18px"><strong style="font-size:clamp(34px,4.6vw,52px);line-height:1">${brl(liq ?? T)}</strong><div>${!fat ? 'Vencimento' : fat.pago ? 'Venceu em' : n < 0 ? 'Venceu em' : n === 0 ? 'Vence hoje' : `Vence em ${n} dia${n > 1 ? 's' : ''}`}<b>${dataBR(ven)}</b></div></div>
-${P ? `<div class="pgs"><div><span class="sp">Compras</span><b>${brl(T)}</b></div>${fat.pagos.map(p => `<div><span class="sp">Pago em ${dataBR(p.data).slice(0, 5)}</span><b>− ${brl(p.valor)}</b>${p.mao ? `<button data-a="delpg" data-v="${esc(id)}" data-e="${esc(p.id)}" aria-label="Excluir pagamento de ${brl(p.valor)}">${ic('x')}</button>` : ''}</div>`).join('')}</div>` : ''}${c.limite ? `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Limite usado, com parcelas futuras</p><b>${up}%</b></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, up))}%"></i></div><p style="margin:7px 0 18px">${brl(Math.max(0, uso))} de ${brl(c.limite)}</p>` : ''}
+<div class="hero" style="margin-bottom:18px"><strong style="font-size:clamp(34px,4.6vw,52px);line-height:1">${neg(liq ?? T)}</strong><div>${!fat ? 'Vencimento' : fat.pago ? 'Venceu em' : n < 0 ? 'Venceu em' : n === 0 ? 'Vence hoje' : `Vence em ${n} dia${n > 1 ? 's' : ''}`}<b>${dataBR(ven)}</b></div></div>
+${P ? `<div class="pgs"><div><span class="sp">Compras</span><b>${brl(T)}</b></div>${fat.pagos.map(p => `<div><span class="sp">${p.credito ? 'Crédito da fatura anterior' : p.ajuste ? 'Ajuste para bater com o app' : 'Pago em ' + dataBR(p.data).slice(0, 5)}</span><b>${p.valor < 0 ? '+' : '−'} ${brl(Math.abs(p.valor))}</b>${p.mao ? `<button data-a="delpg" data-v="${esc(id)}" data-e="${esc(p.id)}" aria-label="Excluir pagamento de ${brl(p.valor)}">${ic('x')}</button>` : ''}</div>`).join('')}</div>` : ''}${c.limite ? `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Limite usado, com parcelas futuras</p><b>${up}%</b></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, up))}%"></i></div><p style="margin:7px 0 18px">${brl(Math.max(0, uso))} de ${brl(c.limite)}</p>` : ''}
 ${cat.length ? `<p style="margin-bottom:10px">Onde você gastou</p><div class="cbars">${cat.slice(0, 6).map(([k, q]) => `<div><div class="row"><span class="sp">${esc(k)}</span><b>${brl(q)}</b></div><div class="bar"><i style="width:${q / cat[0][1] * 100}%"></i></div></div>`).join('')}</div>` : ''}
-<div class="acts">${fat ? `<button class="btn w" data-a="pagafat" data-v="${esc(id)}" data-k="cp">${fat.pago ? 'Marcar como não paga' : 'Marcar fatura como paga'}</button>${fat.pago ? '' : `<button class="btn g" data-a="pagoparte" data-v="${esc(id)}" data-k="cq">Paguei uma parte</button>`}` : ''}<button class="btn g" data-a="editcard" data-v="${esc(id)}" data-k="ce">${ic('lapis')}Editar cartão</button><button class="ic g" data-a="delcard" data-v="${esc(id)}" data-k="cx" aria-label="Excluir cartão">${ic('lixo')}</button></div></div></div></section>`;
+<div class="acts">${fat ? `<button class="btn w" data-a="conferir" data-v="${esc(id)}" data-k="cv">Conferir com o app</button>` : ''}${fat && !fat.credito ? `<button class="btn g" data-a="pagafat" data-v="${esc(id)}" data-k="cp">${fat.pago ? 'Marcar como não paga' : 'Marcar fatura como paga'}</button>${fat.pago ? '' : `<button class="btn g" data-a="pagoparte" data-v="${esc(id)}" data-k="cq">Paguei uma parte</button>`}` : ''}<button class="btn g" data-a="editcard" data-v="${esc(id)}" data-k="ce">${ic('lapis')}Editar cartão</button><button class="ic g" data-a="delcard" data-v="${esc(id)}" data-k="cx" aria-label="Excluir cartão">${ic('lixo')}</button></div></div></div></section>`;
+}
+// a pessoa diz quanto o app do cartão mostra; o gestor acha o pagamento que explica a diferença ou registra um ajuste
+function telaConfere(id, f) {
+  const c = cartoes().get(id), i = itens(hz()).find(x => x.key === id + '|f' + f); if (!i) return; const nosso = i.compras - i.jaPago;
+  troca2(`<div class="hd"><h2>Conferir com o app do cartão</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div><p class="sub">Abra o app do ${esc(c.nome)} e veja o valor da fatura de ${mesC(f)}. Aqui está ${nosso < 0 ? '−' : ''}${brl(Math.abs(nosso))}.</p>${opt('ksn', [['1', 'Tenho a pagar'], ['-1', 'Tenho crédito (negativo)']], nosso < 0 ? '-1' : '1')}<label>Valor que aparece no app${mny('kl', 0, 'val')}</label><p class="est warn2" id="c2e" role="alert"></p><div class="ft"><button class="btn p">Conferir</button></div>`);
+  $('c2x').onclick = () => dl2.close(); $('kl').focus(); $('kl').oninput = e => { const q = cents(e.target.value); e.target.value = q ? brl(q) : ''; };
+  dl2.querySelector('form').onsubmit = e => {
+    e.preventDefault(); const t = $('kl').value; if (!t.trim()) return void ($('c2e').textContent = 'Digite o valor que aparece no app.'); const alvo = cents(t) * +dl2.querySelector('[name=ksn]:checked').value, dif = nosso - alvo; dl2.close();
+    if (!dif) return avisa('Está certo, bate com o app.');
+    const ps = c.pagos || [], aqui = new Set(i.pagos.map(p => p.id)), poe = (x, m) => muda([['ajustes', idC(id), { ...c, pagos: x }]], m), f1 = k => iYm(ymI(f) + k);
+    const falta = ps.find(p => !aqui.has(p.id) && p.valor === dif && !p.ajuste), sobra = ps.find(p => aqui.has(p.id) && p.valor === -dif && !p.ajuste);
+    if (falta) return poe(ps.map(p => p === falta ? { ...p, fat: f } : p), `Era o pagamento de ${dataBR(falta.data).slice(0, 5)}. Agora bate com o app`);
+    if (sobra) return poe(ps.map(p => p === sobra ? { ...p, fat: f1(p.data.slice(0, 7) < f ? -1 : 1) } : p), `O pagamento de ${dataBR(sobra.data).slice(0, 5)} era de outra fatura. Agora bate com o app`);
+    const sem = ps.filter(p => !(p.ajuste && p.fat === f)), velho = ps.filter(p => p.ajuste && p.fat === f).reduce((s, p) => s + p.valor, 0), v = dif + velho;
+    poe(v ? [...sem, { id: novoId(), data: hoje(), valor: v, fat: f, mao: true, ajuste: true }] : sem, 'Ajustado. Agora bate com o app');
+  };
 }
 function telaParte(id, f) {
   const c = cartoes().get(id), i = itens(hz()).find(x => x.key === id + '|f' + f); if (!i) return;
@@ -634,13 +653,21 @@ function acerta(rs) {
       if (x || Math.abs(ymI(l.inicio) - q.st) > 1) l.inicio = diaEm(q.st - (cd.vence > cd.fecha ? 0 : 1), +l0.inicio.slice(8)); const nid = x ? 'p' + q.rows[0][2].replace(/[^\w-]/g, '') : id; poe('emprestimos', nid, l); meus.push([nid, q.st, q.n, new Set()]);
     });
     for (const i of r.fut || []) { if (!i.parc) continue; const v = Math.abs(i.valor), st = ymI(faturaDe(i.data, cd)) - i.parc.k + 1, m = meus.filter(([id, s, n, ks]) => s === st && n === i.parc.n && !ks.has(i.parc.k) && Math.abs(pega('emprestimos', id).parcela - v) <= Math.max(50, v * .015)).sort((a, b) => Math.abs(pega('emprestimos', a[0]).parcela - v) - Math.abs(pega('emprestimos', b[0]).parcela - v))[0]; if (m) { m[3].add(i.parc.k); const l = pega('emprestimos', m[0]); poe('emprestimos', m[0], { ...l, vals: { ...l.vals, [i.parc.k]: v } }); } }
-    // pagamentos: os que saíram da conta do mesmo banco e os que o cartão recebeu
-    const pg = [...(cd.pagos || [])], tem = new Set(pg.map(p => p.id)), add = i => { if (!tem.has(i.id) && !solto.has(i.id)) { tem.add(i.id); const v = Math.abs(i.valor), mao = pg.findIndex(p => p.mao && p.valor === v && Math.abs(diasEntre(p.data, i.data)) <= 4); if (mao >= 0) pg.splice(mao, 1); pg.push({ id: i.id, data: i.data, valor: v }); } };
-    for (const b of rs) if (!b.cartao && b.grupo && b.grupo === r.grupo) b.its.filter(i => i.valor < 0 && /pag.*fatura|fatura.*cart/.test(semAcento(i.desc).toLowerCase())).forEach(add);
-    for (const i of r.its) if (i.valor > 0 && /pagamento/.test(semAcento(i.desc).toLowerCase()) && !pg.some(p => p.valor === i.valor && Math.abs(diasEntre(p.data, i.data)) <= 4)) add(i);
+    // o mesmo pagamento aparece na conta (saiu) e no cartão (recebido): fica um só
+    const ehPg = (i, re) => re.test(semAcento(i.desc).toLowerCase()) && !solto.has(i.id), daConta = rs.filter(b => !b.cartao && b.grupo && b.grupo === r.grupo).flatMap(b => b.its.filter(i => i.valor < 0 && ehPg(i, /pag.*fatura|fatura.*cart/)));
+    const doCartao = r.its.filter(i => i.valor > 0 && ehPg(i, /pagamento/)), antes = new Map((cd.pagos || []).map(p => [p.id, p])), pg = [], some = new Set();
+    for (const i of daConta) {
+      const v = -i.valor, par = doCartao.filter(q => !some.has(q.id) && q.valor === v && Math.abs(diasEntre(q.data, i.data)) <= 4).sort((a, b) => Math.abs(diasEntre(a.data, i.data)) - Math.abs(diasEntre(b.data, i.data)))[0]; if (par) some.add(par.id);
+      const f = antes.get(i.id)?.fat || par && antes.get(par.id)?.fat; pg.push({ id: i.id, data: i.data, valor: v, ...(f ? { fat: f } : {}) }); some.add(i.id);
+    }
+    for (const i of doCartao) if (!some.has(i.id)) { const f = antes.get(i.id)?.fat; pg.push({ id: i.id, data: i.data, valor: i.valor, ...(f ? { fat: f } : {}) }); some.add(i.id); }
+    const novos = pg.filter(p => !antes.has(p.id));
+    for (const p of cd.pagos || []) if (!some.has(p.id)) { const k = p.mao ? novos.findIndex(q => q.valor === p.valor && Math.abs(diasEntre(p.data, q.data)) <= (p.ajuste ? 12 : 4)) : -1; if (k >= 0) { if (p.fat) novos[k].fat = p.fat; novos.splice(k, 1); } else pg.push(p); }
+    pg.sort((a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : a.id < b.id ? -1 : 1);
     if (pg.length !== (cd.pagos || []).length || J(pg) !== J(cd.pagos || [])) poe('ajustes', idC(cid), { ...pega('ajustes', idC(cid)), pagos: pg });
   }
-  const mudou = [...ch.values()].filter(([co, id, d]) => J(col(co).get(id) || null) !== J(d)); if (mudou.length) muda(mudou, 'Faturas acertadas com os dados do banco');
+  for (const par of acheInt()) for (const id of par) poe('lancamentos', id, { ...L.get(id), interna: true });
+  const mudou = [...ch.values()].filter(([co, id, d]) => J(col(co).get(id) || null) !== J(d)); if (mudou.length) muda(mudou, 'Gestor acertado com os dados do banco');
 }
 let doBanco = null;
 // arquivo deixado pelo "Sincronizar Bancos.bat"
@@ -651,7 +678,7 @@ addEventListener('bancos', e => {
 
 /* ---------- ações ---------- */
 const ir = t => { if (location.hash !== '#' + t) location.hash = t; else render(); };
-const acha = k => itensDet(hz()).find(i => i.key === k) || itens(hz()).find(i => i.key === k);
+const acha = k => (itens(hz()), cache.internas.find(i => i.key === k)) || itensDet(hz()).find(i => i.key === k) || itens(hz()).find(i => i.key === k);
 const A = {
   mes(v) { anima = v > S.ym ? 'vai' : v < S.ym ? 'vem' : ''; S.ym = v; S.sel = null; render(); },
   irmes(v) { S.ym = v; S.sel = null; ir('lancamentos'); },
@@ -676,6 +703,8 @@ const A = {
   parcela(v, b) { const l = E.get(v), a = amortizar(l), q = b.getBoundingClientRect(); a.faltam === 1 ? festa(innerWidth / 2, innerHeight / 2, 90) : festa(q.left + q.width / 2, q.top); S.loan = v; muda([['emprestimos', v, { ...l, pagas: a.pagas + 1 }]], `Parcela ${a.pagas + 1} de ${a.total} paga`); },
   delemp(v) { muda([['emprestimos', v, null]], 'Empréstimo excluído'); },
   delextra(v, b) { const l = E.get(v); muda([['emprestimos', v, { ...l, extras: l.extras.filter(e => e.id !== b.dataset.e) }]], 'Pagamento extra excluído'); },
+  interna(v) { const i = acha(v), d = L.get(i.id); S.sel = null; muda([['lancamentos', i.id, { ...d, interna: !d.interna }]], d.interna ? 'Voltou a contar nos totais' : 'Marcado como transferência entre suas contas'); },
+  conferir(v) { telaConfere(v, S.fat); },
   novocard() { telaCartao(null, id => { S.card = id; S.fat = null; ir('cartoes'); }); }, editcard(v) { telaCartao(v, () => render()); },
   pagoparte(v) { telaParte(v, S.fat); }, delpg(v, b) { const c = cartoes().get(v); muda([['ajustes', idC(v), { ...c, pagos: c.pagos.filter(p => p.id !== b.dataset.e) }]], 'Pagamento excluído'); },
   delcard(v) { const c = cartoes().get(v); S.card = null; muda([['ajustes', idC(v), null]], `Cartão ${c.nome} excluído. As compras voltaram para Lançamentos`); },
@@ -732,6 +761,7 @@ async function liga() {
     if (demo) real[k] = m; else if (k) E = m; else L = m;
     if (!s.metadata.fromCache) pronto[n] = 1; const virou = !live && pronto.lancamentos && pronto.emprestimos; if (virou) { live = true; fail = ''; clearTimeout(t); }
     if (!igual || virou) { cache = demo ? cache : null; if (!demo) render(); else status(); }
+    if (virou && L.size && acheInt().length) setTimeout(() => acerta(doBanco || []), 400);
   }, () => { live = false; clearTimeout(t); off('Perdi a conexão com seus dados. Recarregue a página para continuar.'); });
 }
 const h = window.claude?.hot;

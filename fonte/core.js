@@ -54,7 +54,7 @@ function gerar(lancs, emps, ate) {
       const slot = iYm(s), o = (d.m || {})[slot] || {}; if (o.skip) continue;
       const data = o.data || diaEm(s, dia);
       out.push({ key: id + '|' + slot, id, slot, k, kind: 'lanc', rep: d.rep, data, ym: data.slice(0, 7), tipo: o.tipo || d.tipo, desc: o.desc ?? d.desc,
-        valor: o.valor ?? d.valor, cat: o.cat || d.cat, pago: !!o.pago, parc: d.rep === 'parc' ? [(d.p0 || 0) + k, (d.p0 || 0) + d.n] : null, cartao: d.cartao, fat: d.fat });
+        valor: o.valor ?? d.valor, cat: o.cat || d.cat, pago: !!o.pago, parc: d.rep === 'parc' ? [(d.p0 || 0) + k, (d.p0 || 0) + d.n] : null, cartao: d.cartao, fat: d.fat, conta: d.conta, interna: !!d.interna });
     }
   }
   for (const [id, l] of emps) {
@@ -74,28 +74,49 @@ function faturaDe(data, c) {
 }
 const fechamento = (ym, c) => diaEm(ymI(ym) - (c.vence > c.fecha ? 0 : 1), c.fecha);
 // Junta as compras de cada cartão em uma fatura por mês. `det` tem as compras abertas; `lista` tem a fatura no lugar delas.
-// Pagamentos do cartão (c.pagos): abatem a fatura. Se foram feitos em outro mês, aparecem naquele mês como pagamento antecipado.
-function comFaturas(itens, cartoes) {
-  const lista = [], det = [], g = new Map(), venc = (f, c) => diaEm(ymI(f), c.vence);
+// Pagamentos do cartão (c.pagos) abatem a fatura. Feitos em outro mês, aparecem naquele mês como pagamento antecipado.
+// Nas faturas já vencidas vale o que saiu da conta. O que foi pago a mais na fatura aberta vira crédito e passa para a próxima.
+// `internas`: transferências entre contas da própria pessoa, que não são entrada nem gasto.
+function comFaturas(itens, cartoes, hoje = '9999') {
+  const lista = [], det = [], internas = [], g = new Map(), venc = (f, c) => diaEm(ymI(f), c.vence);
   const grupo = (id, c, f) => { const k = id + '|f' + f; if (!g.has(k)) g.set(k, { c, f, id, its: [], pagos: [] }); return g.get(k); };
   for (const i of itens) {
+    if (i.interna) { internas.push(i); continue; }
     const c = i.cartao && cartoes.get(i.cartao); if (!c) { const x = i.cartao ? { ...i, cartao: null } : i; lista.push(x); det.push(x); continue; }
     const f = i.fat || faturaDe(i.data, c), x = { ...i, ym: f, ...(i.tipo === 'entrada' ? { tipo: 'saida', valor: -i.valor, estorno: true } : {}) };
     det.push(x); grupo(i.cartao, c, f).its.push(x);
   }
   const tot = q => q ? q.its.reduce((s, x) => s + x.valor, 0) : 0, pg = q => q ? q.pagos.reduce((s, x) => s + x.valor, 0) : 0;
-  for (const [id, c] of cartoes) for (const p of [...(c.pagos || [])].sort((a, b) => a.data < b.data ? -1 : 1)) {
-    const f0 = faturaDe(p.data, c), ant = iYm(ymI(f0) - 1), q = g.get(id + '|f' + ant), falta = tot(q) - pg(q), dias = diasEntre(venc(ant, c), p.data);
-    grupo(id, c, p.fat || (dias <= 0 || dias <= 7 && falta > tot(q) * .02 && p.valor >= falta / 2 ? ant : f0)).pagos.push(p);
+  for (const [id, c] of cartoes) for (const p of [...(c.pagos || [])].sort((a, b) => (a.fat ? 0 : 1) - (b.fat ? 0 : 1) || (a.data < b.data ? -1 : 1))) {
+    const f0 = faturaDe(p.data, c), ant = iYm(ymI(f0) - 1), q = g.get(id + '|f' + ant), T = tot(q), falta = T - pg(q), dias = diasEntre(venc(ant, c), p.data);
+    // depois do fechamento paga a fatura anterior, menos quando ela já teve pagamento e este é maior do que faltava
+    const naAnt = dias <= 0 ? !(pg(q) > 0 && p.valor > falta + Math.max(100, T * .02)) : dias <= 7 && falta > T * .02 && p.valor >= falta / 2 && p.valor <= falta + Math.max(100, T * .02);
+    if (dias <= 0 && !naAnt && !p.fat && !p.ajuste) q.quite = true; // sobrou dinheiro para a seguinte: a anterior está quitada
+    grupo(id, c, p.fat || (naAnt ? ant : f0)).pagos.push(p);
   }
-  for (const [key, q] of g) {
-    const { c, f, id, its, pagos } = q, total = tot(q), pago = c.faturas?.[f] ?? (its.length > 0 && its.every(x => x.pago) || total > 0 && pg(q) >= total - 100); its.forEach(x => x.pago = pago);
-    const fora = its.length ? pagos.filter(p => p.data.slice(0, 7) !== f) : [], sf = fora.reduce((s, p) => s + p.valor, 0), base = { id, slot: f, tipo: 'saida', cat: 'Cartão de crédito', parc: null, rep: 'nao' };
+  const credito = {};
+  for (const [key, q] of [...g].sort((a, b) => a[1].f < b[1].f ? -1 : 1)) {
+    const { c, f, id, its, pagos } = q, total = tot(q), vencida = venc(f, c) < hoje, herda = vencida ? 0 : credito[id] || 0; credito[id] = 0; if (herda) pagos.push({ id: 'credito', data: venc(iYm(ymI(f) - 1), c), valor: herda, credito: true });
+    const P = pg(q), pago = c.faturas?.[f] ?? (q.quite || its.length > 0 && its.every(x => x.pago) || total > 0 && P >= total - 100); its.forEach(x => x.pago = pago);
+    const real = pagos.filter(p => !p.ajuste && !p.credito), aj = P - real.reduce((s, p) => s + p.valor, 0), fora = its.length ? real.filter(p => p.data.slice(0, 7) !== f) : [], sf = fora.reduce((s, p) => s + p.valor, 0), base = { id, slot: f, tipo: 'saida', cat: 'Cartão de crédito', parc: null, rep: 'nao' };
     for (const p of fora) { const x = { ...base, key: id + '|p' + p.id, kind: 'pgf', data: p.data, ym: p.data.slice(0, 7), desc: 'Pagamento antecipado ' + c.nome, valor: p.valor, pago: true }; lista.push(x); det.push(x); }
-    if (sf) det.push({ ...base, key: key + '|a', kind: 'pgf', data: venc(f, c), ym: f, desc: 'Já pago antes', valor: -sf, pago: true });
-    if (total - sf > 0) lista.push({ ...base, key, kind: 'fat', rep: 'fat', data: venc(f, c), ym: f, desc: 'Fatura ' + c.nome, valor: total - sf, compras: total, jaPago: pg(q), falta: pago ? 0 : Math.max(0, total - pg(q)), pagos, pago, n: its.length });
+    const sobra = !vencida && P > total ? P - total : 0; if (sobra) credito[id] = sobra;
+    const valor = vencida && pago && real.length ? P - aj - sf : Math.max(0, total - sf - aj); if (!its.length && !valor) continue;
+    if (valor !== total) det.push({ ...base, key: key + '|a', kind: 'pgf', data: venc(f, c), ym: f, desc: valor < total ? 'Já pago antes' : 'Compras não detalhadas', valor: valor - total, pago: true });
+    if (valor > 0 || total > 0) lista.push({ ...base, key, kind: 'fat', rep: 'fat', data: venc(f, c), ym: f, desc: 'Fatura ' + c.nome, valor, compras: total, jaPago: P, falta: pago ? 0 : Math.max(0, total - P), credito: sobra, saldo: vencida && pago ? 0 : total - P, pagos, pago, n: its.length });
   }
   const ord = (a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : String(a.desc).localeCompare(String(b.desc));
-  return { lista: lista.sort(ord), det: det.sort(ord) };
+  return { lista: lista.sort(ord), det: det.sort(ord), internas: internas.sort(ord) };
 }
-if (typeof module !== 'undefined') module.exports = { faturaDe, fechamento, comFaturas, ymI, iYm, diaEm, diasEntre, tempo, amortizar, parcelaDe, taxaDe, gerar };
+// Pares "saiu de uma conta, entrou em outra": mesmo valor, até 2 dias de diferença, contas diferentes.
+// Se o texto não fala em transferência dos dois lados, não arrisca.
+function paresInternos(ls) {
+  const T = /pix|transf|ted\b|doc\b|enviad|recebid/i, used = new Set(), out = [], es = ls.filter(x => x.tipo === 'entrada' && T.test(x.desc));
+  const nome = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/transferencia|enviad[oa]|recebid[oa]|pelo|pela|pix|ted|doc/g, ' ').replace(/[^a-z]+/g, ' ').trim();
+  for (const s of ls.filter(x => x.tipo === 'saida' && T.test(x.desc)).sort((a, b) => a.data < b.data ? -1 : 1)) {
+    const m = es.filter(e => !used.has(e.id) && e.valor === s.valor && e.conta !== s.conta && Math.abs(diasEntre(e.data, s.data)) <= 2 && nome(e.desc) && nome(e.desc) === nome(s.desc)).sort((a, b) => Math.abs(diasEntre(a.data, s.data)) - Math.abs(diasEntre(b.data, s.data)))[0];
+    if (m) { used.add(m.id); out.push([s.id, m.id]); }
+  }
+  return out;
+}
+if (typeof module !== 'undefined') module.exports = { paresInternos, faturaDe, fechamento, comFaturas, ymI, iYm, diaEm, diasEntre, tempo, amortizar, parcelaDe, taxaDe, gerar };

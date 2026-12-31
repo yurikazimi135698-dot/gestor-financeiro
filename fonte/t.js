@@ -20,3 +20,12 @@ const g=c.gerar([['a',{tipo:'saida',desc:'x',valor:1000,data:'2026-12-10',rep:'n
 let f=c.comFaturas(g,new Map([['n',{nome:'Nu',...N,faturas:{'2026-12':true}}]]));
 const j=f.lista.find(i=>i.key==='n|f2027-01');A.equal(j.valor,1000-300+3000);A.equal(j.data,'2027-01-10');A.equal(j.pago,false);A.equal(f.lista.find(i=>i.key==='n|f2026-12').pago,true);A.equal(f.lista.filter(i=>i.id==='z').length,1);
 A.equal(f.det.filter(i=>i.ym==='2027-01').reduce((s,i)=>s+i.valor,0),j.valor);console.log('cartao ok')}
+{ // pagamentos: pagamento maior que a fatura, parcial e antecipado (valores inventados)
+const S=(id,v,data,cartao)=>[id,{tipo:'saida',desc:id,valor:v,data,rep:'nao',cat:'O',cartao,m:{}}],cs=(id,o)=>new Map([[id,{nome:id,faturas:{},...o}]]),fat=(L,k,h='2026-12-30')=>{const f=c.comFaturas(c.gerar(L,[],c.ymI('2027-03')),k,h);for(const m of ['2026-11','2026-12','2027-01','2027-02'])for(const t of ['entrada','saida']){const z=l=>l.filter(i=>i.ym===m&&i.tipo===t).reduce((a,i)=>a+i.valor,0);A.equal(z(f.lista),z(f.det),m+t)}return m=>f.lista.find(i=>i.kind==='fat'&&i.ym===m)};
+let q=fat([S('a',190000,'2026-12-01','n'),S('b',150000,'2026-12-20','n'),S('d',50000,'2027-01-15','n')],cs('n',{fecha:10,vence:18,pagos:[{id:'1',data:'2026-12-07',valor:140000},{id:'2',data:'2026-12-14',valor:175000}]}));
+A.equal(q('2027-01').saldo,-25000);A.equal(q('2027-01').credito,25000);A.equal(q('2027-01').falta,0);A.equal(q('2027-01').valor,0);A.equal(q('2027-02').falta,50000-25000);A.equal(q('2026-12').pago,true);
+q=fat([S('a',300000,'2026-12-01','m'),S('b',400000,'2026-12-20','m')],cs('m',{fecha:8,vence:13,pagos:[{id:'1',data:'2026-12-07',valor:220000},{id:'2',data:'2026-12-13',valor:80000},{id:'3',data:'2026-12-27',valor:30000}]}));
+A.equal(q('2027-01').falta,370000);A.equal(q('2027-01').credito,0);
+q=fat([S('a',100000,'2026-12-01','n')],cs('n',{fecha:10,vence:18,pagos:[{id:'1',data:'2026-12-14',valor:100000}]}));A.equal(q('2026-12').pago,true);
+const P=(id,tipo,valor,data,conta,desc)=>({id,tipo,valor,data,conta,desc});
+A.deepEqual(c.paresInternos([P('s','saida',100,'2026-12-01','A','Pix enviado Fulano Teste'),P('e','entrada',100,'2026-12-01','B','Transferência Recebida|FULANO TESTE'),P('x','entrada',100,'2026-12-01','C','Pix recebido Maria'),P('y','saida',100,'2026-12-01','C','Pix enviado Fulano Teste')]).length,1);console.log('pagamentos ok')}
