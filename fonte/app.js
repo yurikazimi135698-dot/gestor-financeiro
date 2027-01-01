@@ -26,7 +26,7 @@ const icCat = i => ic(i.cat === 'Empréstimos' ? 'banco' : (i.tipo === 'entrada'
 const hoje = () => hojeStr(), ymHoje = () => hoje().slice(0, 7);
 
 /* ---------- estado e gravação ---------- */
-const S = { tab: 'lancamentos', ym: ymHoje(), f: 'todos', cat: '', ord: 'data', q: '', sel: null, loan: null, extra: 0, card: null, fat: null, cf: 'todas', range: 'prox', ano: +hoje().slice(0, 4) };
+const S = { tab: 'lancamentos', ym: ymHoje(), f: 'todos', cat: '', ord: 'data', q: '', sel: null, loan: null, extra: 0, card: null, fat: null, cf: 'todas', pc: null, pf: 'todos', po: 'fim', pq: 0, pd: 0, pv: 0, range: 'prox', ano: +hoje().slice(0, 4) };
 let L = new Map(), E = new Map(), C = new Map(), db = null, dl = null, live = false, demo = false, fail = '', real = null, realC = null;
 const col = c => c === 'lancamentos' ? L : c === 'ajustes' ? C : E, pend = new Map(), fila = new Map();
 let cache = null;
@@ -44,13 +44,13 @@ function grava(c, id, d) {
   const ref = db.doc(p), go = () => d ? ref.set(JSON.parse(JSON.stringify(d))) : ref.delete();
   const job = (fila.get(p) || Promise.resolve()).then(go).catch(e => e?.code === 'unavailable' ? new Promise(r => setTimeout(r, 900)).then(go) : Promise.reject(e));
   fila.set(p, job.catch(() => {}));
-  job.catch(e => { avisa(e?.code === 'quota_exceeded' ? 'O espaço de dados acabou. Apague itens antigos.' : 'Não consegui salvar esta alteração. Tente de novo.'); erroSalvar = true; })
+  job.catch(e => { avisa(e?.code === 'quota_exceeded' ? 'Espaço de dados esgotado.' : 'Falha ao salvar.'); erroSalvar = true; })
     .finally(() => { if (pend.get(p)?.n === n) pend.delete(p); status(); });
 }
 let erroSalvar = false;
 // muda = [[coleção, id, doc|null]…]; guarda o estado anterior para o Desfazer
 function muda(lista, msg) {
-  if (!demo && !live) { avisa(fail || 'Ainda estou carregando seus dados. Tente em alguns segundos.'); return false; }
+  if (!demo && !live) { avisa(fail || 'Dados em carregamento.'); return false; }
   const antes = lista.map(([c, id]) => [c, id, col(c).get(id) || null]);
   erroSalvar = false; lista.forEach(a => grava(...a)); render();
   avisa(msg, () => { antes.forEach(a => grava(...a)); render(); });
@@ -66,12 +66,12 @@ function status() {
   s.className = 'sync ' + c; if (s.textContent !== m) s.textContent = m; estado();
 }
 function nota() {
-  const nt = !demo && live && semCartao.length ? `<span class="sp">Achei o cartão <b>${esc(semCartao[0].info.nome)}</b> no seu banco. Falta dizer o dia em que a fatura fecha e o dia em que vence.</span><button class="btn p" data-a="ligacard">Completar cartão</button>` : !demo && live && pedeSync ? `<span class="sp">Para o cartão mostrar o valor exato do banco, feche o gestor e abra o <b>Sincronizar Bancos.bat</b>.</span>` : bancos && !demo ? `<span class="sp">${[bancos.novos && `<b>${bancos.novos} ${bancos.novos > 1 ? 'movimentações novas' : 'movimentação nova'}</b> dos seus bancos`, bancos.velhos && `<b>${bancos.velhos} compra${bancos.velhos > 1 ? 's' : ''} de cartão</b> já importada${bancos.velhos > 1 ? 's' : ''} para levar à fatura certa`].filter(Boolean).join(' e ')}</span><button class="btn p" data-a="bancos">Revisar</button><button class="btn" data-a="bancosdepois">Depois</button>` : demo ? `<span class="sp">Você está vendo dados de exemplo. Nada aqui é salvo.</span><button class="btn" data-a="sairdemo">Sair do exemplo</button>` : fail ? `<span class="sp">${esc(fail)}</span>${L.size + E.size ? '' : '<button class="btn" data-a="demo">Ver com exemplo</button>'}` : '';
+  const nt = !demo && live && semCartao.length ? `<span class="sp">Cartão <b>${esc(semCartao[0].info.nome)}</b>: fechamento e vencimento pendentes</span><button class="btn p" data-a="ligacard">Completar cartão</button>` : !demo && live && pedeSync ? `<span class="sp">Sincronização pendente: <b>Sincronizar Bancos.bat</b></span>` : bancos && !demo ? `<span class="sp">${[bancos.novos && `<b>${bancos.novos}</b> ${bancos.novos > 1 ? 'movimentações novas' : 'movimentação nova'}`, bancos.velhos && `<b>${bancos.velhos}</b> compra${bancos.velhos > 1 ? 's' : ''} de cartão para revisar`].filter(Boolean).join(' · ')}</span><button class="btn p" data-a="bancos">Revisar</button><button class="btn" data-a="bancosdepois">Depois</button>` : demo ? `<span class="sp">Dados de exemplo</span><button class="btn" data-a="sairdemo">Sair do exemplo</button>` : fail ? `<span class="sp">${esc(fail)}</span>${L.size + E.size ? '' : '<button class="btn" data-a="demo">Ver exemplo</button>'}` : '';
   if (nota.v !== nt) $('note').innerHTML = nota.v = nt;
 }
 
 /* ---------- telas ---------- */
-const TABS = [['lancamentos', 'Lançamentos', 'lista'], ['cartoes', 'Cartões', 'cartao'], ['dashboards', 'Dashboards', 'graf'], ['emprestimos', 'Empréstimos', 'banco']];
+const TABS = [['lancamentos', 'Lançamentos', 'lista'], ['cartoes', 'Cartões', 'cartao'], ['parcelados', 'Parcelados', 'sacola'], ['dashboards', 'Dashboards', 'graf'], ['emprestimos', 'Empréstimos', 'banco']];
 const narrow = matchMedia('(max-width:860px)');
 /* ---------- movimento ---------- */
 const parado = matchMedia('(prefers-reduced-motion: reduce)'), antesN = new Map(), antesP = new Map(); let anima = 'sobe';
@@ -94,18 +94,19 @@ function render() {
   const a = document.activeElement, fk = a?.dataset?.k, fid = a?.id, sc = main.querySelector('.list')?.scrollTop, st = main.querySelector('.strip')?.scrollLeft;
   $('nav').innerHTML = TABS.map(([k, n, i]) => `<a href="#${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${ic(i)}${n}</a>`).join('');
   $('csv').hidden = !(dl && !demo && L.size + E.size); status(); nota();
-  if (!demo && !live && !fail && !L.size && !E.size) main.innerHTML = '<p class="sub">Carregando seus dados…</p>';
-  else ({ lancamentos: telaLanc, cartoes: telaCart, dashboards: telaDash, emprestimos: telaEmp })[S.tab]();
+  if (!demo && !live && !fail && !L.size && !E.size) main.innerHTML = '<p class="sub">Carregando…</p>';
+  else ({ lancamentos: telaLanc, cartoes: telaCart, parcelados: telaParc, dashboards: telaDash, emprestimos: telaEmp })[S.tab]();
   if (sc && main.querySelector('.list')) main.querySelector('.list').scrollTop = sc;
   const s2 = main.querySelector('.strip'); if (s2) { if (st != null) s2.scrollLeft = st; verMes(s2); }
   if (!dlg.open && (fk || (fid && fid !== 'dlg'))) { const e = fk ? main.querySelector(`[data-k="${CSS.escape(fk)}"]`) : $(fid); e?.focus({ preventScroll: true }); }
+  const nv = $('nav'), at = nv.querySelector('[aria-current]'); if (at && nv.scrollWidth > nv.clientWidth) nv.scrollLeft = at.offsetLeft - nv.clientWidth / 2 + at.offsetWidth / 2;
   movimento();
 }
 function verMes(s) { const b = s.querySelector('[aria-pressed=true]'); if (b && (b.offsetLeft - s.offsetLeft < s.scrollLeft || b.offsetLeft - s.offsetLeft + b.offsetWidth > s.scrollLeft + s.clientWidth)) s.scrollLeft = b.offsetLeft - s.offsetLeft - s.clientWidth / 2 + b.offsetWidth / 2; }
 
 const comBanco = () => [...cartoes().values()].some(c => c.banco);
-const inicio = () => `<section class="start"><div><h1>Comece pelo seu salário</h1><p>Depois lance as contas fixas, o que já pagou e o que ainda vai vencer. Cada valor cai no mês certo, inclusive os que se repetem.</p><div class="row wrap"><button class="btn w" data-a="extrato">${ic('sobeArq')}Importar extrato do banco</button><button class="btn g" data-a="demo">Ver com dados de exemplo</button></div></div>
-<div class="opts"><button data-a="novo" data-p="salario">${ic('carteira')}Meu salário<small>Entra todo mês</small></button><button data-a="novo" data-p="fixa">${ic('cal')}Conta mensal<small>Aluguel, luz, mensalidade</small></button><button data-a="novo" data-p="pago">${ic('ok')}Algo que já paguei<small>Mercado, farmácia, compras</small></button><button data-a="novoemp">${ic('banco')}Empréstimo<small>Veja quando termina</small></button></div></section>`;
+const inicio = () => `<section class="start"><div><h1>Nenhum lançamento</h1><div class="row wrap" style="margin-top:18px"><button class="btn w" data-a="extrato">${ic('sobeArq')}Importar extrato</button><button class="btn g" data-a="demo">Ver exemplo</button></div></div>
+<div class="opts"><button data-a="novo" data-p="salario">${ic('carteira')}Salário</button><button data-a="novo" data-p="fixa">${ic('cal')}Conta mensal</button><button data-a="novo" data-p="pago">${ic('ok')}Pagamento</button><button data-a="novoemp">${ic('banco')}Empréstimo</button></div></section>`;
 
 const fase = n => `style="animation-delay:-${Date.now() % n}ms"`;
 const cena = () => `<svg class="scene" viewBox="0 0 300 108" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><rect y="88" width="300" height="20" fill="#d9c6b4"/><rect y="88" width="300" height="3" fill="#c5ad97"/><ellipse cx="52" cy="90" rx="26" ry="3" fill="#b39a84"/><path d="M40 66h26l-4 23H44z" fill="#fff"/><path d="M58 66h8l-4 23h-7z" fill="#dcd8f3"/><g class="folha" ${fase(1e4)}><g fill="none" stroke="#2f7d5c" stroke-width="2.500"><path d="M53 66C52 50 46 42 36 36M53 66c0-18 4-28 14-34M53 66V30"/></g><path d="M36 37c-9-1-12-7-12-12 8 0 13 5 12 12zM66 33c1-9 6-13 14-13 0 8-6 13-14 13zM53 31c-6-6-5-13 0-19 5 6 6 13 0 19zM47 50c-7 2-12-1-15-6 7-2 13 0 15 6z" fill="#3f9a72"/></g><path d="M112 88h74l5 4h-84z" fill="#8b8ca8"/><path d="M118 50h62a3 3 0 013 3v35h-68V53a3 3 0 013-3z" fill="#1b1d2f"/><path d="M121 55h56v28h-56z" fill="#5546e8"/><path d="M127 77l12-9 9 5 21-12" fill="none" stroke="#fff" stroke-width="2.500"/><path d="M212 88c0-4 6-6 14-6s14 2 14 6z" fill="#1b1d2f"/><path d="M226 83l-8-32 27-19" fill="none" stroke="#1b1d2f" stroke-width="3"/><path d="M238 20l22 17c-6 8-22 4-28-6z" fill="#1b1d2f"/><path d="M236 33l22 6 16 49h-62z" fill="#ffe9a8" class="luz" ${fase(8e3)}/></svg>`;
@@ -117,7 +118,7 @@ function venc(i) {
   return n === 0 ? 'vence hoje' : n === 1 ? 'vence amanhã' : n <= 30 ? `em ${n} dias` : 'vence ' + dataBR(i.data).slice(0, 5);
 }
 const atras = i => !i.pago && i.data < hoje();
-const sit = i => i.interna ? 'Não conta' : i.credito ? 'Crédito' : i.pago ? (i.tipo === 'entrada' ? 'Recebido' : 'Pago') : atras(i) ? 'Atrasado' : i.tipo === 'entrada' ? 'A receber' : 'A pagar';
+const sit = i => i.interna ? 'Entre contas' : i.credito ? 'Crédito' : i.pago ? (i.tipo === 'entrada' ? 'Recebido' : 'Pago') : atras(i) ? 'Atrasado' : i.tipo === 'entrada' ? 'A receber' : 'A pagar';
 const acheInt = () => { const ls = [...L].filter(([, d]) => d.conta && d.ext && !d.cartao && d.rep === 'nao' && d.interna === undefined).map(([id, d]) => ({ id, ...d })); return paresInternos(ls); };
 const FILT = { todos: ['Todos', () => 1], pagar: ['A pagar', i => i.tipo === 'saida' && !i.pago], pagos: ['Pagos', i => i.tipo === 'saida' && i.pago], entradas: ['Entradas', i => i.tipo === 'entrada'] };
 const isS = i => i.tipo === 'saida', isE = i => i.tipo === 'entrada';
@@ -128,15 +129,15 @@ function telaLanc() {
   for (const i of all) { const t = tot[i.ym] ||= { e: 0, s: 0 }; t[isE(i) ? 'e' : 's'] += i.valor; }
   const T = k => tot[k] || { e: 0, s: 0 }, m = all.filter(i => i.ym === S.ym), t = T(S.ym), prev = T(iYm(c - 1));
   const late = all.filter(i => isS(i) && atras(i)), win = [-3, -2, -1, 0, 1, 2, 3].map(d => iYm(c + d)), mx = Math.max(1, ...win.map(k => T(k).s));
-  const ab = m.filter(i => !i.pago).length, dif = t.s - prev.s, sob = t.e - t.s;
+  const dif = t.s - prev.s, sob = t.e - t.s;
   main.innerHTML = `<div class="top"><button class="ic" data-a="mes" data-v="${iYm(c - 1)}" data-k="ant" aria-label="Mês anterior">${ic('esq')}</button><button class="ic" data-a="mes" data-v="${iYm(c + 1)}" data-k="prox" aria-label="Próximo mês">${ic('dir')}</button>
-<div class="sp"><h1>${mes(S.ym)}</h1><p class="sub">${m.length ? `${m.length} lançamento${m.length > 1 ? 's' : ''}, ${ab ? ab + ' em aberto' : 'tudo em dia'}` : 'Nenhum lançamento neste mês'}</p></div>
+<div class="sp"><h1>${mes(S.ym)}</h1></div>
 ${S.ym !== ymHoje() ? `<button class="btn" data-a="mes" data-v="${ymHoje()}">Mês atual</button>` : ''}<button class="btn" data-a="extrato" data-k="ext">${ic('sobeArq')}Importar extrato</button><button class="btn p" data-a="novo" data-k="novo">${ic('mais')}Novo lançamento</button></div>
 <div class="months"><div class="yr"><button data-a="mes" data-v="${iYm(c - 12)}" data-k="ya" aria-label="Ano anterior">${ic('esq')}</button><span>${y}</span></div><div class="strip">${M3.map((n, k) => { const q = y + '-' + pad(k + 1), r = T(q), v = r.e - r.s; return `<button class="mo ${q === ymHoje() ? 'now' : ''}" aria-pressed="${q === S.ym}" data-a="mes" data-v="${q}" data-k="m${k}" aria-label="${mes(q)}">${n}<small>${r.e || r.s ? curto(v) : '–'}</small></button>`; }).join('')}</div><div class="yr"><button data-a="mes" data-v="${iYm(c + 12)}" data-k="yp" aria-label="Próximo ano">${ic('dir')}</button></div></div>
-<section class="kpis"><div class="card full late"><div class="kh">Em atraso<span class="bub" style="color:var(--red)">${ic('alerta')}</span></div><div class="num">${brl(soma(late, () => 1))}</div>${late.length ? `<button class="link" data-a="atraso">${late.length} conta${late.length > 1 ? 's' : ''} para acertar</button>` : '<p class="dl">Nenhuma conta vencida</p>'}${cena()}</div>
-<div class="card"><div class="kh">Saídas do mês<span class="bub" style="color:var(--v)">${ic('cal')}</span></div><div class="num">${brl(t.s)}</div><p class="dl">${prev.s ? `<b>${dif > 0 ? '↑' : dif < 0 ? '↓' : ''} ${Math.abs(Math.round(dif / prev.s * 100))}%</b> ante ${M3[(c - 1) % 12]}` : 'Sem mês anterior'}</p><div class="mini">${win.map(k => `<div class="${k === S.ym ? 'on' : ''}" data-tip="${esc(mesC(k))}|Saídas ${brl(T(k).s)}"><i style="height:${T(k).s / mx * 74}%"></i><span>${M3[k.slice(5) - 1]}</span></div>`).join('')}</div></div>
-<div class="card"><div class="kh">Sobra do mês<span class="bub" style="color:var(--teal)">${ic('sobe')}</span></div><div class="num" ${sob < 0 ? 'style="color:var(--red)"' : ''}>${brl(sob)}</div><p class="dl">${sob < 0 ? 'Falta dinheiro neste mês' : t.e ? `<b>${Math.round(sob / t.e * 100)}%</b> do que entra` : 'Sem entradas'}</p>${spark(win.map(k => T(k).e - T(k).s))}</div>
-<div class="card full"><div class="kh">Entradas do mês<button class="btn d" data-a="novo" data-p="entrada" style="margin:-6px -4px 0 0;min-height:44px">Lançar entrada</button></div><div class="num">${brl(t.e)}</div><div class="tiles"><div class="tile"><b>${brl(soma(m, i => isE(i) && i.pago))}</b>Já recebi</div><div class="tile on"><b>${brl(m.reduce((q, i) => q + (isS(i) && !i.pago ? i.falta ?? i.valor : 0), 0))}</b>Falta pagar</div><div class="tile"><b>${brl(soma(m, i => isS(i) && i.pago))}</b>Já paguei</div></div></div></section>
+<section class="kpis"><div class="card full late"><div class="kh">Em atraso<span class="bub" style="color:var(--red)">${ic('alerta')}</span></div><div class="num">${brl(soma(late, () => 1))}</div>${late.length ? `<button class="link" data-a="atraso">Ver ${late.length} conta${late.length > 1 ? 's' : ''}</button>` : ''}${cena()}</div>
+<div class="card"><div class="kh">Saídas do mês<span class="bub" style="color:var(--v)">${ic('cal')}</span></div><div class="num">${brl(t.s)}</div>${prev.s ? `<p class="dl"><b>${dif > 0 ? '↑' : dif < 0 ? '↓' : ''} ${Math.abs(Math.round(dif / prev.s * 100))}%</b> em relação a ${M3[(c + 11) % 12]}</p>` : ''}<div class="mini">${win.map(k => `<div class="${k === S.ym ? 'on' : ''}" data-tip="${esc(mesC(k))}|Saídas ${brl(T(k).s)}"><i style="height:${T(k).s / mx * 74}%"></i><span>${M3[k.slice(5) - 1]}</span></div>`).join('')}</div></div>
+<div class="card"><div class="kh">Sobra do mês<span class="bub" style="color:var(--teal)">${ic('sobe')}</span></div><div class="num" ${sob < 0 ? 'style="color:var(--red)"' : ''}>${brl(sob)}</div>${sob > 0 && t.e ? `<p class="dl"><b>${Math.round(sob / t.e * 100)}%</b> das entradas</p>` : ''}${spark(win.map(k => T(k).e - T(k).s))}</div>
+<div class="card full"><div class="kh">Entradas do mês<button class="btn d" data-a="novo" data-p="entrada" style="margin:-6px -4px 0 0;min-height:44px">Nova entrada</button></div><div class="num">${brl(t.e)}</div><div class="tiles"><div class="tile"><b>${brl(soma(m, i => isE(i) && i.pago))}</b>Recebido</div><div class="tile on"><b>${brl(m.reduce((q, i) => q + (isS(i) && !i.pago ? i.falta ?? i.valor : 0), 0))}</b>A pagar</div><div class="tile"><b>${brl(soma(m, i => isS(i) && i.pago))}</b>Pago</div></div></div></section>
 <div class="filters"><select class="fld" id="fcat" aria-label="Categoria"><option value="">Todas as categorias</option>${[...new Set(m.map(i => i.cat))].sort().map(k => `<option ${k === S.cat ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
 <button class="btn cats" data-a="cats" data-k="cats">${ic('tag')}Categorias</button>
 <select class="fld" id="ford" aria-label="Ordem"><option value="data">Por vencimento</option><option value="valor" ${S.ord === 'valor' ? 'selected' : ''}>Maior valor primeiro</option></select><input class="fld" id="fq" type="search" placeholder="Buscar neste mês" aria-label="Buscar neste mês" value="${esc(S.q)}"></div>
@@ -155,23 +156,21 @@ function painel(m = doMes(S.ym)) {
   const li = i => `<div class="it ${i === s ? 'sel' : ''}">${i.interna ? '<span style="width:10px"></span>' : ''}<button class="chk" ${i.interna ? 'hidden' : ''} data-a="pagar" data-v="${esc(i.key)}" data-k="c${esc(i.key)}" aria-pressed="${i.pago}" ${i.kind === 'extra' || i.kind === 'pgf' || i.banco ? 'disabled' : ''} aria-label="${isE(i) ? 'Recebido' : 'Pago'}: ${esc(i.desc)}"><i>${ic('ok')}</i></button><button class="open" data-a="sel" data-v="${esc(i.key)}" data-k="o${esc(i.key)}" aria-expanded="${i === s}"><span class="t"><b>${esc(i.desc)}</b><small>${venc(i)}${i.parc ? ` · ${i.parc[0]} de ${i.parc[1]}` : ''}</small></span><span class="pill ${atras(i) ? 'late' : ''}">${sit(i)}</span><span class="vl ${i.tipo === 'entrada' ? 'in' : ''}">${i.credito && !i.valor ? '−' + brl(i.credito) : (isE(i) ? '+ ' : '') + brl(i.valor)}</span></button></div>`;
   const sum = `<div class="sum"><div>Entradas<b>${brl(soma(v, isE))}</b></div><div>Saídas<b>${brl(soma(v, isS))}</b></div><div>Resultado<b>${brl(soma(v, isE) - soma(v, isS))}</b></div></div>`;
   $('panel').innerHTML = `<div class="tabs">${Object.entries(FILT).map(([k, [n, f]]) => `<button data-a="filtro" data-v="${k}" data-k="f${k}" aria-pressed="${S.f === k}">${n}<em>${base.filter(f).length}</em></button>`).join('')}${nInt.length ? `<button data-a="filtro" data-v="internas" data-k="finternas" aria-pressed="${S.f === 'internas'}">Entre contas<em>${nInt.length}</em></button>` : ''}</div>` +
-    (S.f === 'internas' ? '<p class="avi">Dinheiro que só mudou de uma conta sua para outra. Não conta como entrada nem como gasto.</p>' : '') + (v.length ? `<div class="split"><div><div class="list">${v.map(i => li(i) + (i === s && narrow.matches ? det(i, m) : '')).join('')}</div>${narrow.matches ? sum : ''}</div>${narrow.matches ? '' : `<div>${s ? det(s, m) : ''}${sum}</div>`}</div>`
-      : `<div class="none"><b>${m.length ? 'Nada com esse filtro' : 'Nenhum lançamento em ' + mes(S.ym)}</b>${m.length ? 'Troque a aba, a categoria ou a busca.' : 'Lance uma conta, uma compra ou uma entrada.'}<br>${m.length ? '' : `<button class="btn w" data-a="novo">${ic('mais')}Novo lançamento</button>`}</div>`);
+    (v.length ? `<div class="split"><div><div class="list">${v.map(i => li(i) + (i === s && narrow.matches ? det(i, m) : '')).join('')}</div>${narrow.matches ? sum : ''}</div>${narrow.matches ? '' : `<div>${s ? det(s, m) : ''}${sum}</div>`}</div>`
+      : `<div class="none"><b>${m.length ? 'Nenhum resultado' : 'Nenhum lançamento'}</b>${m.length ? '' : `<button class="btn w" data-a="novo">${ic('mais')}Novo lançamento</button>`}</div>`);
   const ls = $('panel').querySelector('.list'), r = ls?.querySelector('.it.sel'); if (r && !narrow.matches) { const y = r.offsetTop - ls.offsetTop; if (y + r.offsetHeight > ls.clientHeight) ls.scrollTop = y - ls.clientHeight / 2; }
 }
 const REP = { nao: 'Uma vez', mes: 'Todo mês', ano: 'Todo ano', emp: 'Empréstimo', fat: 'Fatura' };
 function det(i, m) {
   const ts = soma(m, isS), pc = isS(i) && ts ? Math.round(i.valor / ts * 100) : 0; let extra = '';
-  if (i.credito) extra = `<p style="margin-bottom:14px">Compras de ${brl(i.compras)}, já pagou ${brl(i.jaPago)}. <b style="color:#fff">Sobram ${brl(i.credito)} de crédito</b>, que abatem as próximas compras.</p>`;
-  else if (i.kind === 'fat' && i.jaPago && !i.pago) extra = `<p style="margin-bottom:14px">Compras de ${brl(i.compras)}, já pagou ${brl(i.jaPago)}. <b style="color:#fff">Falta ${brl(i.falta)}</b></p>`;
-  if (i.kind === 'fat' && i.banco) extra += `<p style="margin-bottom:14px">${i.aberta || i.falta && i.n ? 'Valor informado pelo banco. ' : ''}${i.pago ? '' : 'Quando você pagar, ela é marcada como paga na próxima sincronização.'}</p>`;
+  if (i.kind === 'fat' && i.jaPago > 0) extra = `<div class="pgs" style="margin:0 0 18px"><div><span class="sp">Compras</span><b>${brl(i.compras)}</b></div><div><span class="sp">Pago</span><b>− ${brl(i.jaPago)}</b></div><div><span class="sp">${i.credito ? 'Crédito' : 'A pagar'}</span><b>${brl(i.credito || i.falta)}</b></div></div>`;
   if (i.rep !== 'nao') {
     const c = ymI(i.ym), sr = itens(c + 9).filter(x => x.id === i.id && x.kind === i.kind), p = sr.findIndex(x => x.key === i.key), de = Math.max(0, Math.min(p - 3, sr.length - 8)), j = sr.slice(de, de + 8);
-    extra += `<p>Nos outros meses</p><div class="dots">${j.map(x => `<span class="${x.pago ? 'ok' : ''} ${x.key === i.key ? 'cur' : ''}">${mesC(x.ym).replace('/20', '/')}${x.pago ? ' ✓' : ''}</span>`).join('')}</div>`;
-  } else if (pc) extra = `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Peso nas saídas do mês</p><b>${pc}%</b></div><div class="bar"><i style="width:${pc}%"></i></div>`;
+    extra += `<p>Outros meses</p><div class="dots">${j.map(x => `<span class="${x.pago ? 'ok' : ''} ${x.key === i.key ? 'cur' : ''}">${mesC(x.ym).replace('/20', '/')}${x.pago ? ' ✓' : ''}</span>`).join('')}</div>`;
+  } else if (pc) extra = `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Participação nas saídas</p><b>${pc}%</b></div><div class="bar"><i style="width:${pc}%"></i></div>`;
   return `<div class="det"><div class="hd"><span class="bigic">${icCat(i)}</span><div><h2>${esc(i.desc)}</h2><p>${esc(i.cat)}</p></div><span class="pill ${atras(i) ? 'late' : ''}">${sit(i)}</span></div>
-<div class="sq"><div><b>${i.credito && !i.valor ? '−' + brl(i.credito) : brl(i.valor)}</b>Valor</div><div><b>${dataBR(i.data).slice(0, 5)}</b>${isE(i) ? 'Entra em' : 'Vencimento'}</div><div><b>${i.parc ? `${i.parc[0]} de ${i.parc[1]}` : REP[i.rep]}</b>${i.parc ? 'Parcela' : 'Repetição'}</div></div>${extra}
-<div class="acts">${i.interna ? `<button class="btn w" data-a="interna" data-v="${esc(i.key)}" data-k="in">Voltar a contar</button>` : ''}${i.kind === 'extra' || i.kind === 'pgf' || i.interna || i.credito || i.banco ? '' : `<button class="btn w" data-a="pagar" data-v="${esc(i.key)}" data-k="d">${i.pago ? (isE(i) ? 'Marcar como não recebido' : 'Marcar como não pago') : isE(i) ? 'Marcar como recebido' : 'Marcar como pago'}</button>`}${i.kind === 'pgf' ? `<button class="btn g" data-a="verfat" data-v="${esc(i.id + '|f' + i.slot)}" data-k="e">Ver fatura</button>` : i.kind === 'fat' ? `<button class="btn g" data-a="verfat" data-v="${esc(i.key)}" data-k="e">Ver ${i.n} compra${i.n > 1 ? 's' : ''}</button>` : i.kind === 'lanc' ? `<button class="btn g" data-a="edit" data-v="${esc(i.key)}" data-k="e">${ic('lapis')}Editar</button><button class="ic g" data-a="del" data-v="${esc(i.key)}" data-k="x" aria-label="Excluir">${ic('lixo')}</button>${i.conta && !i.interna ? `<button class="btn g" data-a="interna" data-v="${esc(i.key)}" data-k="in">É entre minhas contas</button>` : ''}` : `<button class="btn g" data-a="veremp" data-v="${esc(i.id)}" data-k="e">Ver empréstimo</button>`}</div></div>`;
+<div class="sq"><div><b>${i.credito && !i.valor ? '−' + brl(i.credito) : brl(i.valor)}</b>Valor</div><div><b>${dataBR(i.data).slice(0, 5)}</b>${isE(i) ? 'Data' : 'Vencimento'}</div><div><b>${i.parc ? `${i.parc[0]} de ${i.parc[1]}` : REP[i.rep]}</b>${i.parc ? 'Parcela' : 'Repetição'}</div></div>${extra}
+<div class="acts">${i.interna ? `<button class="btn w" data-a="interna" data-v="${esc(i.key)}" data-k="in">Incluir nos totais</button>` : ''}${i.kind === 'extra' || i.kind === 'pgf' || i.interna || i.credito || i.banco ? '' : `<button class="btn w" data-a="pagar" data-v="${esc(i.key)}" data-k="d">${i.pago ? (isE(i) ? 'Marcar como não recebido' : 'Marcar como não pago') : isE(i) ? 'Marcar como recebido' : 'Marcar como pago'}</button>`}${i.kind === 'pgf' ? `<button class="btn g" data-a="verfat" data-v="${esc(i.id + '|f' + i.slot)}" data-k="e">Ver fatura</button>` : i.kind === 'fat' ? `<button class="btn g" data-a="verfat" data-v="${esc(i.key)}" data-k="e">Ver ${i.n} compra${i.n > 1 ? 's' : ''}</button>` : i.kind === 'lanc' ? `<button class="btn g" data-a="edit" data-v="${esc(i.key)}" data-k="e">${ic('lapis')}Editar</button><button class="ic g" data-a="del" data-v="${esc(i.key)}" data-k="x" aria-label="Excluir">${ic('lixo')}</button>${i.conta && !i.interna ? `<button class="btn g" data-a="interna" data-v="${esc(i.key)}" data-k="in">Transferência entre contas</button>` : ''}` : `<button class="btn g" data-a="veremp" data-v="${esc(i.id)}" data-k="e">Ver empréstimo</button>`}</div></div>`;
 }
 
 /* ---------- dashboards ---------- */
@@ -183,15 +182,15 @@ function telaDash() {
   DS = ks.map(k => { const q = v.filter(i => i.ym === k), en = soma(q, isE), sa = soma(q, isS); ac += en - sa; return { k, e: en, s: sa, ac, prev: k > ymHoje() }; });
   const usados = DS.filter(d => d.e || d.s).length || 1, media = (e - s) / usados;
   const grupo = f => { const g = {}; v.filter(isS).forEach(i => g[f(i)] = (g[f(i)] || 0) + i.valor); return Object.entries(g).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]); };
-  const hb = g => { const mx = g[0]?.[1] || 1; return g.length ? `<div class="hb">${g.map(([n, q]) => `<div><div><span>${esc(n)}</span><span>${brl(q)} <small>${Math.round(q / s * 100)}%</small></span></div><div class="bar"><i style="width:${q / mx * 100}%"></i></div></div>`).join('')}</div>` : '<p class="sub" style="margin-top:12px">Nenhuma saída neste período.</p>'; };
+  const hb = g => { const mx = g[0]?.[1] || 1; return g.length ? `<div class="hb">${g.map(([n, q]) => `<div><div><span>${esc(n)}</span><span>${brl(q)} <small>${Math.round(q / s * 100)}%</small></span></div><div class="bar"><i style="width:${q / mx * 100}%"></i></div></div>`).join('')}</div>` : '<p class="sub" style="margin-top:12px">Nenhuma saída</p>'; };
   let cats = grupo(i => i.cat); if (cats.length > 8) cats = [...cats.slice(0, 7), ['Demais categorias', cats.slice(7).reduce((x, y) => x + y[1], 0)]];
   const per = mesC(ks[0]) + ' a ' + mesC(ks[11]);
   main.innerHTML = `<div class="top"><div class="sp"><h1>Dashboards</h1><p class="sub">${per}</p></div>${S.range === 'ano' ? `<div class="row"><button class="ic" data-a="ano" data-v="-1" data-k="a-" aria-label="Ano anterior">${ic('esq')}</button><b>${S.ano}</b><button class="ic" data-a="ano" data-v="1" data-k="a+" aria-label="Próximo ano">${ic('dir')}</button></div>` : ''}<div class="seg">${[['ult', 'Últimos 12'], ['prox', 'Próximos 12'], ['ano', 'Por ano']].map(([k, n]) => `<button data-a="range" data-v="${k}" data-k="r${k}" aria-pressed="${S.range === k}">${n}</button>`).join('')}</div></div>
 <section class="k4"><div class="card"><p class="sub">Entradas</p><div class="num">${brl(e)}</div></div><div class="card"><p class="sub">Saídas</p><div class="num">${brl(s)}</div></div><div class="card"><p class="sub">Média por mês</p><div class="num">${brl(Math.round(media))}</div></div><div class="card"><p class="sub">${e >= s ? 'Sobra no período' : 'Falta no período'}</p><div class="num">${brl(Math.abs(e - s))}</div></div></section>
 <section class="card"><div class="row wrap"><h2 class="sp">Entradas e saídas por mês</h2><div class="leg"><span><i style="background:var(--teal)"></i>Entradas</span><span><i style="background:var(--v)"></i>Saídas</span></div></div><svg class="ch" id="c1" role="img" aria-label="Entradas e saídas por mês, valores na tabela abaixo"></svg></section>
-<section class="card" style="margin-top:14px"><h2>${e || s ? (DS[11].ac >= 0 ? `Até ${mesC(ks[11])} você junta ${brl(DS[11].ac)}` : `Até ${mesC(ks[11])} faltam ${brl(-DS[11].ac)}`) : 'Sobra acumulada'}</h2><p class="sub">Soma do que sobra em cada mês do período, sem contar saldo anterior</p><svg class="ch" id="c2" role="img" aria-label="Sobra acumulada por mês, valores na tabela abaixo"></svg>
-<details><summary>Ver números em tabela</summary><div class="scroll"><table><thead><tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>Sobra</th><th>Acumulado</th></tr></thead><tbody>${DS.map(d => `<tr><td>${mesC(d.k)}</td><td>${brl(d.e)}</td><td>${brl(d.s)}</td><td>${brl(d.e - d.s)}</td><td>${brl(d.ac)}</td></tr>`).join('')}</tbody></table></div></details></section>
-<section class="two"><div class="card"><h2>Saídas por categoria</h2>${hb(cats)}</div><div class="card"><h2>Saídas por compromisso</h2>${hb(grupo(i => i.parc && i.cartao ? 'Compras parceladas' : i.kind === 'compra' ? 'Compras no cartão' : i.kind === 'pgf' ? 'Já pago antes' : i.kind === 'emp' && i.cat !== 'Empréstimos' ? 'Compras parceladas' : i.kind !== 'lanc' ? 'Empréstimos' : i.cartao && i.rep === 'nao' ? 'Compras no cartão' : { mes: 'Contas de todo mês', ano: 'Contas anuais', parc: 'Compras parceladas', nao: 'Gastos avulsos' }[i.rep]))}</div></section>`;
+<section class="card" style="margin-top:14px"><h2>Saldo acumulado</h2><svg class="ch" id="c2" role="img" aria-label="Sobra acumulada por mês, valores na tabela abaixo"></svg>
+<details><summary>Tabela</summary><div class="scroll"><table><thead><tr><th>Mês</th><th>Entradas</th><th>Saídas</th><th>Sobra</th><th>Acumulado</th></tr></thead><tbody>${DS.map(d => `<tr><td>${mesC(d.k)}</td><td>${brl(d.e)}</td><td>${brl(d.s)}</td><td>${brl(d.e - d.s)}</td><td>${brl(d.ac)}</td></tr>`).join('')}</tbody></table></div></details></section>
+<section class="two"><div class="card"><h2>Saídas por categoria</h2>${hb(cats)}</div><div class="card"><h2>Saídas por compromisso</h2>${hb(grupo(i => i.parc && i.cartao ? 'Compras parceladas' : i.kind === 'compra' ? 'Compras no cartão' : i.kind === 'pgf' ? 'Antecipações' : i.kind === 'emp' && i.cat !== 'Empréstimos' ? 'Compras parceladas' : i.kind !== 'lanc' ? 'Empréstimos' : i.cartao && i.rep === 'nao' ? 'Compras no cartão' : { mes: 'Contas de todo mês', ano: 'Contas anuais', parc: 'Compras parceladas', nao: 'Gastos avulsos' }[i.rep]))}</div></section>`;
   graficos();
 }
 const degrau = m => { const p = 10 ** Math.floor(Math.log10(m || 1)), r = m / p; return (r <= 1 ? .25 : r <= 2 ? .5 : r <= 5 ? 1 : 2) * p; };
@@ -215,33 +214,85 @@ addEventListener('pointermove', e => { const t = e.target.closest?.('[data-tip]'
 
 /* ---------- empréstimos ---------- */
 function telaEmp() {
-  const ls = [...E].map(([id, l]) => ({ id, l, a: amortizar(l) })), topo = `<div class="top"><div class="sp"><h1>Empréstimos</h1><p class="sub">${ls.length ? 'Quanto falta e quando termina' : 'Informe o empréstimo e veja em quanto tempo ele acaba'}</p></div><button class="btn p" data-a="novoemp" data-k="ne">${ic('mais')}Novo empréstimo</button></div>`;
-  if (!ls.length) { main.innerHTML = topo + `<section class="panel"><div class="none"><b>Nenhum empréstimo cadastrado</b>Com o valor, os juros e a parcela, a conta do prazo sai pronta. As parcelas entram sozinhas nos lançamentos de cada mês.<br><button class="btn w" data-a="novoemp">${ic('mais')}Cadastrar empréstimo</button></div></section>`; return; }
-  ls.sort((x, y) => (!!(x.l.parc || x.l.cartao)) - (!!(y.l.parc || y.l.cartao)) || !x.a.faltam - !y.a.faltam);
+  const ls = [...E].filter(([, l]) => !ehParc(l)).map(([id, l]) => ({ id, l, a: amortizar(l) })), topo = `<div class="top"><div class="sp"><h1>Empréstimos</h1></div><button class="btn p" data-a="novoemp" data-k="ne">${ic('mais')}Novo empréstimo</button></div>`;
+  if (!ls.length) { main.innerHTML = topo + `<section class="panel"><div class="none"><b>Nenhum empréstimo</b><button class="btn w" data-a="novoemp">${ic('mais')}Cadastrar empréstimo</button></div></section>`; return; }
+  ls.sort((x, y) => !x.a.faltam - !y.a.faltam);
   const ab = ls.filter(x => x.a.faltam > 0), fim = ab.map(x => x.a.fim).sort().pop();
   let s = ls.find(x => x.id === S.loan) || (narrow.matches ? null : ab[0] || ls[0]);
   if (!s && ls.length === 1) s = ls[0];
-  const cab2 = (x, i, a) => { const p = !!x.l.parc || !!x.l.cartao, q = i ? !!a[i - 1].l.parc || !!a[i - 1].l.cartao : null; return p !== q && a.some(y => !!y.l.parc || !!y.l.cartao) ? `<h3 class="sec">${p ? 'Compras parceladas' : 'Empréstimos'}</h3>` : ''; };
-  const li = x => `<button class="ln ${x === s ? 'sel' : ''}" data-a="selemp" data-v="${esc(x.id)}" data-k="l${esc(x.id)}" aria-expanded="${x === s}"><span class="row"><b>${esc(x.l.nome)}</b><b>${x.a.pct}%</b></span><span class="bar" style="display:block"><i style="width:${x.a.pct}%"></i></span><small>${x.a.faltam ? `Faltam ${tempo(x.a.faltam)}` : 'Quitado'}</small></button>`;
-  main.innerHTML = topo + `<section class="k3"><div class="card"><p class="sub">Ainda devo</p><div class="num">${brl(ab.reduce((q, x) => q + x.a.saldo, 0))}</div></div><div class="card"><p class="sub">Parcelas por mês</p><div class="num">${brl(ab.reduce((q, x) => q + x.a.rows[x.a.pagas].pago, 0))}</div></div><div class="card"><p class="sub">${ab.length ? 'Livre de tudo em' : 'Situação'}</p><div class="num">${ab.length ? mesC(fim) : 'Tudo quitado'}</div></div></section>
-<section class="panel"><div class="split"><div class="list">${ls.map((x, i, a) => cab2(x, i, a) + li(x) + (x === s && narrow.matches ? detEmp(x) : '')).join('')}</div>${s && !narrow.matches ? detEmp(s) : ''}</div></section>`;
+  const li = x => `<button class="ln ${x === s ? 'sel' : ''}" data-a="selemp" data-v="${esc(x.id)}" data-k="l${esc(x.id)}" aria-expanded="${x === s}"><span class="row"><b>${esc(x.l.nome)}</b><b>${x.a.pct}%</b></span><span class="bar" style="display:block"><i style="width:${x.a.pct}%"></i></span><small>${x.a.faltam ? `${tempo(x.a.faltam)} · ${mesC(x.a.fim)}` : 'Quitado'}</small></button>`;
+  main.innerHTML = topo + `<section class="k3"><div class="card"><p class="sub">Saldo devedor</p><div class="num">${brl(ab.reduce((q, x) => q + x.a.saldo, 0))}</div></div><div class="card"><p class="sub">Parcelas por mês</p><div class="num">${brl(ab.reduce((q, x) => q + x.a.rows[x.a.pagas].pago, 0))}</div></div><div class="card"><p class="sub">${ab.length ? 'Última parcela' : 'Situação'}</p><div class="num">${ab.length ? mesC(fim) : 'Quitado'}</div></div></section>
+<section class="panel"><div class="split"><div class="list">${ls.map(x => li(x) + (x === s && narrow.matches ? detEmp(x) : '')).join('')}</div>${s && !narrow.matches ? detEmp(s) : ''}</div></section>`;
 }
 function detEmp({ id, l, a }) {
-  const cd = cartoes().get(l.cartao), pz = !!(cd || l.parc), at = cd ? 0 : a.rows.filter(r => r.k > a.pagas && r.data < hoje()).length, px = a.rows[a.pagas], ult = a.total;
+  const at = a.rows.filter(r => r.k > a.pagas && r.data < hoje()).length, px = a.rows[a.pagas], ult = a.total;
   const max = Math.max(5000, Math.ceil(l.parcela / 5000) * 5000); S.extra = Math.min(S.extra, max);
-  return `<div class="det"><div class="hd"><span class="bigic">${ic(cd ? 'cartao' : pz ? 'sacola' : 'banco')}</span><div><h2>${esc(l.nome)}</h2><p>${pz && !l.taxa ? `${a.total} parcelas de ${brl(l.parcela)}${cd ? ' no cartão ' + esc(cd.nome) : ''}` : `${brl(l.valor)} a ${(+l.taxa).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% ao mês`}</p></div></div>
-${at ? `<p class="warn">${at} parcela${at > 1 ? 's vencidas' : ' vencida'} sem registro de pagamento</p>` : ''}
-<div class="hero"><strong>${a.pct}%</strong><div>${a.faltam ? `Você termina em<b>${tempo(a.faltam)}</b>` : `Parabéns<b>${pz ? 'Compra quitada' : 'Empréstimo quitado'}</b>`}</div></div>
-<div class="bar big" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${a.pct}" aria-label="Tempo do empréstimo já cumprido" style="--f:-${Date.now() % 2800}ms"><i style="width:${a.pct}%"></i></div><div class="ends"><span>${mesC(l.inicio)}</span><span>${a.pagas} de ${ult} parcelas pagas</span><span>${mesC(a.fim)}</span></div>
-<div class="sq"><div><b>${brl(a.saldo)}</b>Saldo devedor</div><div><b>${brl(px ? px.pago : l.parcela)}</b>Parcela${px ? ' de ' + dataBR(px.data).slice(0, 5) : ''}</div><div><b>${brl(pz && !l.taxa ? l.valor : a.juros)}</b>${pz && !l.taxa ? 'Total da compra' : 'Juros no total'}</div></div>
-${cd && a.faltam ? `<p style="margin-bottom:4px">As parcelas entram na fatura do ${esc(cd.nome)}. Ao marcar a fatura como paga, a barra avança sozinha.</p>` : ''}${a.faltam > 1 && !pz ? `<div class="sim"><label for="sx"><span>Se eu pagar a mais por mês</span><span id="sxv"></span></label><input type="range" id="sx" min="0" max="${max}" step="${max > 100000 ? 5000 : 1000}" value="${S.extra}" data-v="${esc(id)}"><p id="sxr"></p></div>` : ''}
+  return `<div class="det"><div class="hd"><span class="bigic">${ic('banco')}</span><div><h2>${esc(l.nome)}</h2><p>${brl(l.valor)} · ${(+l.taxa).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% ao mês</p></div>${at ? `<span class="pill late">${at} em atraso</span>` : ''}</div>
+<div class="hero"><strong>${a.pct}%</strong><div>${a.faltam ? `Tempo restante<b>${tempo(a.faltam)}</b>` : `Situação<b>Quitado</b>`}</div></div>
+<div class="bar big" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${a.pct}" aria-label="Parcelas pagas" style="--f:-${Date.now() % 2800}ms"><i style="width:${a.pct}%"></i></div><div class="ends"><span>${mesC(l.inicio)}</span><span>${a.pagas} de ${ult} pagas</span><span>${mesC(a.fim)}</span></div>
+<div class="sq"><div><b>${brl(a.saldo)}</b>Saldo devedor</div><div><b>${brl(px ? px.pago : l.parcela)}</b>Parcela${px ? ' de ' + dataBR(px.data).slice(0, 5) : ''}</div><div><b>${brl(a.juros)}</b>Juros no total</div></div>
+${a.faltam > 1 ? `<div class="sim"><label for="sx"><span>Pagamento extra por mês</span><span id="sxv"></span></label><input type="range" id="sx" min="0" max="${max}" step="${max > 100000 ? 5000 : 1000}" value="${S.extra}" data-v="${esc(id)}"><div class="cmp"><div class="cr" id="sxr" aria-live="polite"></div></div></div>` : ''}
 ${(l.extras || []).length ? `<div class="xs"><b>Pagamentos extras</b>${l.extras.map(e => `<div><span>${dataBR(e.data)}</span><span class="sp">${brl(e.valor)}</span><button data-a="delextra" data-v="${esc(id)}" data-e="${esc(e.id)}" aria-label="Excluir pagamento extra">${ic('x')}</button></div>`).join('')}</div>` : ''}
-<div class="acts">${cd ? `<button class="btn w" data-a="vercard" data-v="${esc(l.cartao)}" data-k="pp">Ver fatura do cartão</button>` : a.faltam ? `<button class="btn w" data-a="parcela" data-v="${esc(id)}" data-k="pp">Paguei a parcela ${a.pagas + 1}</button><button class="btn g" data-a="extra" data-v="${esc(id)}" data-k="px">Pagamento extra</button>` : ''}<button class="ic g" data-a="editemp" data-v="${esc(id)}" data-k="pe" aria-label="Editar empréstimo">${ic('lapis')}</button><button class="ic g" data-a="delemp" data-v="${esc(id)}" data-k="pd" aria-label="Excluir empréstimo">${ic('lixo')}</button></div></div>`;
+<div class="acts">${a.faltam ? `<button class="btn w" data-a="parcela" data-v="${esc(id)}" data-k="pp">Registrar parcela ${a.pagas + 1}</button><button class="btn g" data-a="extra" data-v="${esc(id)}" data-k="px">Pagamento extra</button>` : ''}<button class="ic g" data-a="editemp" data-v="${esc(id)}" data-k="pe" aria-label="Editar empréstimo">${ic('lapis')}</button><button class="ic g" data-a="delemp" data-v="${esc(id)}" data-k="pd" aria-label="Excluir empréstimo">${ic('lixo')}</button></div></div>`;
 }
 function simula() {
   const r = $('sx'); if (!r) return; const l = E.get(r.dataset.v), a = amortizar(l), b = amortizar(l, S.extra), n = a.total - b.total;
   $('sxv').textContent = brl(S.extra); r.setAttribute('aria-valuetext', brl(S.extra));
-  $('sxr').textContent = S.extra ? (n ? `Termina ${tempo(n)} antes, em ${mesC(b.fim)}, e economiza ${brl(a.juros - b.juros)} de juros.` : `Termina no mesmo mês e economiza ${brl(Math.max(0, a.juros - b.juros))} de juros.`) : 'Arraste para ver quanto tempo você ganha.';
+  $('sxr').innerHTML = `<div><b>${mesC(b.fim)}</b>Término</div><div><b>${n ? tempo(n) : '–'}</b>Redução do prazo</div><div><b>${brl(Math.max(0, a.juros - b.juros))}</b>Economia de juros</div>`;
+}
+
+/* ---------- parcelados ---------- */
+const ehParc = l => !!(l.parc || l.cartao), somaR = p => p.rest.reduce((a, x) => a + x.valor, 0);
+function parcelados() {
+  const ls = [], cs = cartoes(), n = {};
+  for (const [id, c] of cs) if (c.banco) ls.push(...parcelasDoBanco(id, c));
+  for (const [id, l] of E) if (ehParc(l) && !cs.get(l.cartao)?.banco) {
+    const a = amortizar(l), cd = cs.get(l.cartao), ym = x => cd ? l.fat1 ? iYm(ymI(l.fat1) + x.k - 1) : faturaDe(x.data, cd) : x.data.slice(0, 7), ps = a.rows.map(x => ({ k: x.k, ym: ym(x), valor: l.vals?.[x.k] ?? x.pago }));
+    ls.push({ id, nome: l.nome, cat: l.cat || 'Compras', cartao: cd ? l.cartao : '', n: a.total, parcela: l.parcela, inicio: ps[0].ym, fim: ps[ps.length - 1].ym, rest: ps.slice(a.pagas), total: ps.reduce((q, x) => q + x.valor, 0) });
+  }
+  return ls.map(p => { const k = p.id || [p.cartao, p.nome, p.n, p.inicio, p.total].join('|'); n[k] = (n[k] || 0) + 1; return { ...p, key: k + (n[k] > 1 ? '#' + n[k] : ''), pagas: p.n - p.rest.length, pct: p.rest.length ? Math.min(99, Math.floor((p.n - p.rest.length) / p.n * 100)) : 100 }; });
+}
+const ORDP = { fim: ['Término mais próximo', (a, b) => a.fim < b.fim ? -1 : a.fim > b.fim ? 1 : somaR(a) - somaR(b)], saldo: ['Maior saldo', (a, b) => somaR(b) - somaR(a)], parcela: ['Maior parcela', (a, b) => b.parcela - a.parcela] };
+function telaParc() {
+  const all = parcelados(), cs = cartoes(), ab = all.filter(p => p.rest.length), fl = { todos: ['Em aberto', p => p.rest.length] };
+  for (const [id, c] of cs) if (ab.some(p => p.cartao === id)) fl[id] = [c.nome, p => p.rest.length && p.cartao === id]; if (Object.keys(fl).length === 2) delete fl[Object.keys(fl)[1]];
+  fl.quitados = ['Quitados', p => !p.rest.length]; if (!fl[S.pf]) S.pf = 'todos';
+  const topo = '<div class="top"><div class="sp"><h1>Parcelados</h1></div></div>';
+  if (!all.length) { main.innerHTML = topo + '<section class="panel"><div class="none"><b>Nenhuma compra parcelada</b></div></section>'; return; }
+  const v = all.filter(fl[S.pf][1]).sort(ORDP[S.po][1]), m0 = ab.map(p => p.rest[0].ym).sort()[0], fim = ab.map(p => p.fim).sort().pop();
+  let s = v.find(p => p.key === S.pc) || (narrow.matches ? null : v[0]);
+  const li = p => `<button class="ln ${p === s ? 'sel' : ''}" data-a="selparc" data-v="${esc(p.key)}" data-k="p${esc(p.key)}" aria-expanded="${p === s}"><span class="row"><b>${esc(p.nome)}</b><b>${p.pct}%</b></span><span class="bar" style="display:block"><i style="width:${p.pct}%"></i></span><small class="row"><span>${p.pagas} de ${p.n} · ${brl(p.parcela)}</span><span>${mesC(p.fim)}</span></small></button>`;
+  main.innerHTML = topo + `<section class="k4"><div class="card"><p class="sub">Saldo parcelado</p><div class="num">${brl(ab.reduce((q, p) => q + somaR(p), 0))}</div></div><div class="card"><p class="sub">Parcelas${m0 ? ' de ' + mesC(m0) : ''}</p><div class="num">${brl(ab.reduce((q, p) => q + p.rest.reduce((a, x) => a + (x.ym === m0 ? x.valor : 0), 0), 0))}</div></div><div class="card"><p class="sub">Compras em aberto</p><div class="num">${ab.length}</div></div><div class="card"><p class="sub">Última parcela</p><div class="num">${fim ? mesC(fim) : '–'}</div></div></section>
+${ab.length ? `<section class="card antc"><div class="row wrap"><h2 class="sp">Parcelas por mês</h2><label class="antv"><span>Simular antecipação</span>${mny('pvl', S.pv)}</label></div><div class="mini big9 m12" id="pmeses"></div><div id="pquita"></div></section>` : ''}
+<section class="panel" style="margin-top:36px"><div class="tabs">${Object.entries(fl).map(([k, [t, f]]) => `<button data-a="pfiltro" data-v="${esc(k)}" data-k="pf${esc(k)}" aria-pressed="${S.pf === k}">${esc(t)}<em>${all.filter(f).length}</em></button>`).join('')}</div>
+<select class="fld ordp" id="pord" aria-label="Ordem">${Object.entries(ORDP).map(([k, [t]]) => `<option value="${k}" ${k === S.po ? 'selected' : ''}>${t}</option>`).join('')}</select>
+${v.length ? `<div class="split"><div class="list">${v.map(p => li(p) + (p === s && narrow.matches ? detParc(p) : '')).join('')}</div>${s && !narrow.matches ? detParc(s) : ''}</div>` : '<div class="none"><b>Nenhuma compra</b></div>'}</section>`;
+  simMes(); simAnt();
+}
+function detParc(p) {
+  const cd = cartoes().get(p.cartao), r = p.rest, pv = new Set(r.map(x => x.ym)), meses = Array.from({ length: Math.max(p.n, 1) }, (_, i) => iYm(ymI(p.inicio) + i)); S.pq = Math.min(S.pq, r.length);
+  return `<div class="det"><div class="hd"><span class="bigic">${icCat({ cat: p.cat, tipo: 'saida' })}</span><div><h2>${esc(p.nome)}</h2><p>${esc([cd?.nome, p.cat].filter(Boolean).join(' · '))}</p></div><span class="pill">${r.length ? 'Em aberto' : 'Quitado'}</span></div>
+<div class="hero"><strong>${p.pct}%</strong><div>${r.length ? `Tempo restante<b>${tempo(r.length)}</b>` : `Término<b>${mesC(p.fim)}</b>`}</div></div>
+<div class="bar big" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.pct}" aria-label="Parcelas pagas" style="--f:-${Date.now() % 2800}ms"><i style="width:${p.pct}%"></i></div><div class="ends"><span>${mesC(p.inicio)}</span><span>${p.pagas} de ${p.n} pagas</span><span>${mesC(p.fim)}</span></div>
+<div class="sq"><div><b>${brl(somaR(p))}</b>Saldo restante</div><div><b>${brl(p.parcela)}</b>Parcela</div><div><b>${brl(p.total)}</b>Total da compra</div></div>
+${r.length ? `<div class="sim"><label for="pxq"><span>Antecipar parcelas</span><span id="pxv"></span></label><input type="range" id="pxq" min="0" max="${r.length}" step="1" value="${S.pq}"><label class="desc" for="pxd"><span>Desconto</span>${mny('pxd', S.pd)}</label>
+<div class="cmp" id="pres" data-v="${esc(p.key)}" aria-live="polite"></div></div>` : ''}
+<div class="dots" style="margin-top:16px">${meses.map(m => `<span class="${pv.has(m) ? '' : 'ok'}">${mesC(m).replace('/20', '/')}${pv.has(m) ? '' : ' ✓'}</span>`).join('')}</div>
+<div class="acts">${cd ? `<button class="btn w" data-a="verfat" data-v="${esc(p.cartao + '|f' + (r[0]?.ym || p.fim))}" data-k="pvf">Ver fatura</button>` : ''}${p.id ? `${!cd && r.length ? `<button class="btn w" data-a="parcela" data-v="${esc(p.id)}" data-k="ppg">Registrar parcela ${p.pagas + 1}</button>` : ''}<button class="ic g" data-a="editemp" data-v="${esc(p.id)}" data-k="pe" aria-label="Editar compra">${ic('lapis')}</button><button class="ic g" data-a="delemp" data-v="${esc(p.id)}" data-k="pd" aria-label="Excluir compra">${ic('lixo')}</button>` : `<button class="btn g" data-a="catparc" data-v="${esc(p.key)}" data-k="pct">${ic('tag')}Categoria</button>`}</div></div>`;
+}
+// antecipação da compra aberta: compara como está e como fica
+function simAnt() {
+  const e = $('pres'); if (!e) return; const p = parcelados().find(x => x.key === e.dataset.v); if (!p) return; const a = antecipa(p, S.pq, S.pd), t = (x, y) => `<span class="${x === y ? '' : 'mu'}">${y}</span>`, n = p.rest.length;
+  $('pxv').textContent = `${S.pq} de ${n}`; $('pxq').setAttribute('aria-valuetext', `${S.pq} de ${n} parcelas`);
+  const l = [['Término', mesC(p.fim), a.fim ? mesC(a.fim) : 'Quitado'], ['Parcelas restantes', n, a.rest.length], ['Saldo restante', brl(somaR(p)), brl(a.saldo)]];
+  e.innerHTML = `<div class="ct"><span></span><span>Atual</span><span>Após</span></div>${l.map(([k, x, y]) => `<div><span>${k}</span><span>${x}</span>${t(x, y)}</div>`).join('')}<div class="cr"><div><b>${brl(a.pagar)}</b>Pagamento agora</div><div><b>${a.meses ? tempo(a.meses) : '–'}</b>Redução do prazo</div><div><b>${brl(a.economia)}</b>Economia</div></div>`;
+}
+// antecipação com um valor: quais compras dá para quitar e quanto cada mês diminui
+function simMes() {
+  const g = $('pmeses'); if (!g) return; const ab = parcelados().filter(p => p.rest.length), q = quitaCom(ab, S.pv), fora = new Set(q.quita.map(p => p.key)), b0 = ymI(ab.map(p => p.rest[0].ym).sort()[0]), ms = Array.from({ length: 12 }, (_, i) => iYm(b0 + i));
+  const T = (k, f) => ab.reduce((s, p) => s + (f(p) ? p.rest.reduce((a, x) => a + (x.ym === k ? x.valor : 0), 0) : 0), 0), d = ms.map(k => [k, T(k, () => 1), T(k, p => !fora.has(p.key))]), mx = Math.max(1, ...d.map(x => x[1])), fim = ab.filter(p => !fora.has(p.key)).map(p => p.fim).sort().pop();
+  g.innerHTML = d.map(([k, a, b]) => `<div data-tip="${mesC(k)}|${brl(a)}${q.quita.length ? `|Após: ${brl(b)}` : ''}"><em>${a ? curto(b) : ''}</em><span class="bb" style="height:${a / mx * 66}%"><i style="height:${a ? b / a * 100 : 0}%"></i></span><span>${M3[k.slice(5) - 1]}</span></div>`).join('');
+  $('pquita').innerHTML = !S.pv ? '' : `<div class="qt"><div><b>${q.quita.length}</b>Compras quitadas</div><div><b>${brl(q.usado)}</b>Valor usado</div><div><b>${brl(q.sobra)}</b>Valor restante</div><div><b>${brl(d[0][1] - d[0][2])}</b>Redução em ${mesC(ms[0])}</div><div><b>${fim ? mesC(fim) : 'Quitado'}</b>Última parcela</div></div>${q.quita.length ? `<div class="qn">${q.quita.map(p => `<span>${esc(p.nome)} <b>${brl(somaR(p))}</b></span>`).join('')}</div>` : ''}`;
 }
 
 /* ---------- formulários ---------- */
@@ -271,22 +322,22 @@ function formLanc(f, vals) {
   const ok = d.pago ?? d.data <= hoje();
   abre({ t: 'lanc', ...f }, `${cab(i ? 'Editar lançamento' : 'Novo lançamento')}
 ${opt('tipo', [['saida', 'Saída'], ['entrada', 'Entrada']], d.tipo)}
-<label>Valor <span class="hint" id="hval" hidden>de cada parcela</span>${mny('valor', d.valor, 'val')}</label>
+<label>Valor <span class="hint" id="hval" hidden>da parcela</span>${mny('valor', d.valor, 'val')}</label>
 <label>Descrição<input class="fld" id="desc" maxlength="80" autocomplete="off" value="${esc(d.desc)}" placeholder="Ex.: aluguel" ${d.desc ? '' : 'data-foco'}></label>
 <div class="c2"><label><span id="ldata">Vencimento</span><input class="fld" type="date" id="data" value="${d.data}"></label><label>Categoria<select class="fld" id="cat" data-ini="${esc(d.cat)}"></select></label></div>
-<label id="cw">Pago com<select class="fld" id="cartao" ${f.serie ? 'disabled' : ''}>${opCart(L.get((f.key || '').split('|')[0])?.cartao || f.cartao || '')}</select></label>
-<fieldset id="sitf"><legend>Situação</legend><div id="sitw">${opt('pago', [['1', '<span id="s1">Já paguei</span>'], ['0', '<span id="s0">Vou pagar</span>']], ok ? '1' : '0').replaceAll('<span><span', '<span><em style="font-style:normal"').replaceAll('</span></span>', '</em></span>')}</div></fieldset>
-${f.serie ? `<fieldset><legend>Aplicar em</legend>${opt('esc', [['so', 'Só este mês'], ['prox', 'Este e os próximos']], 'so')}</fieldset>` : `<fieldset><legend>Repetir</legend>${opt('rep', [['nao', 'Não'], ['mes', 'Todo mês'], ['parc', 'Parcelado'], ['ano', 'Todo ano']], d.rep)}</fieldset><label id="nw">Quantas parcelas<input class="fld" id="n" type="number" inputmode="numeric" min="2" max="480" value="${i?.parc ? i.parc[1] : 2}"></label>`}
+<label id="cw">Forma de pagamento<select class="fld" id="cartao" ${f.serie ? 'disabled' : ''}>${opCart(L.get((f.key || '').split('|')[0])?.cartao || f.cartao || '')}</select></label>
+<fieldset id="sitf"><legend>Situação</legend><div id="sitw">${opt('pago', [['1', '<span id="s1">Pago</span>'], ['0', '<span id="s0">A pagar</span>']], ok ? '1' : '0').replaceAll('<span><span', '<span><em style="font-style:normal"').replaceAll('</span></span>', '</em></span>')}</div></fieldset>
+${f.serie ? `<fieldset><legend>Aplicar em</legend>${opt('esc', [['so', 'Só este mês'], ['prox', 'Este e os próximos']], 'so')}</fieldset>` : `<fieldset><legend>Repetir</legend>${opt('rep', [['nao', 'Não'], ['mes', 'Todo mês'], ['parc', 'Parcelado'], ['ano', 'Todo ano']], d.rep)}</fieldset><label id="nw">Parcelas<input class="fld" id="n" type="number" inputmode="numeric" min="2" max="480" value="${i?.parc ? i.parc[1] : 2}"></label>`}
 <p class="hint" id="hrep"></p><p class="est" id="est" role="status"></p><div class="ft"><button type="button" class="btn" data-a="descarta">Descartar</button><button class="btn p">Fechar</button></div>`, vals);
 }
 function formEmp(f, vals) {
   const l = f.id ? E.get(f.id) : null; if (f.id && !l) return; const prox = diaEm(ymI(ymHoje()) + 1, +hoje().slice(8));
   const a = l && amortizar(l);
-  abre({ t: 'emp', ...f, auto: !l }, `${cab(l ? 'Editar empréstimo' : 'Novo empréstimo')}
+  abre({ t: 'emp', ...f, auto: !l }, `${cab(l ? ehParc(l) ? 'Editar compra parcelada' : 'Editar empréstimo' : 'Novo empréstimo')}
 <label>Nome<input class="fld" id="nome" maxlength="60" autocomplete="off" placeholder="Ex.: empréstimo do banco" value="${esc(l?.nome)}" data-foco></label>
 ${l?.cat ? `<label>Categoria<select class="fld" id="ecat">${opCat('saida', l.cat)}</select></label>` : ''}
-<label>${l?.cat ? 'Valor total da compra' : 'Valor que você pegou'}${mny('evalor', l?.valor, 'val')}</label>
-<fieldset><legend>O que você quer calcular?</legend>${opt('calc', [['prazo', 'O prazo'], ['parcela', 'A parcela'], ['juros', 'Os juros']], l?.calc || 'prazo')}</fieldset>
+<label>${l?.cat ? 'Valor total da compra' : 'Valor do empréstimo'}${mny('evalor', l?.valor, 'val')}</label>
+<fieldset><legend>Calcular</legend>${opt('calc', [['prazo', 'Prazo'], ['parcela', 'Parcela'], ['juros', 'Juros']], l?.calc || 'prazo')}</fieldset>
 <div class="c2" id="tw"><label>Juros (%)<input class="fld" id="taxa" inputmode="decimal" autocomplete="off" placeholder="1,99" value="${l ? esc(String(+(+l.taxa).toFixed(4)).replace('.', ',')) : ''}"></label><label>Período<select class="fld" id="per"><option value="m">Ao mês</option><option value="a">Ao ano</option></select></label></div>
 <div class="c2"><label id="pw">Valor da parcela${mny('parcela', l?.parcela)}</label><label id="enw">Total de parcelas<input class="fld" id="en" type="number" inputmode="numeric" min="1" max="720" value="${l ? l.n || a.total : ''}"></label></div>
 <div class="c2"><label>Data da 1ª parcela<input class="fld" type="date" id="inicio" value="${l?.inicio || prox}"></label><label>Parcelas já pagas<input class="fld" id="pagas" type="number" inputmode="numeric" min="0" max="720" value="${l ? l.pagas || 0 : 0}"></label></div>
@@ -294,20 +345,20 @@ ${l?.cat ? `<label>Categoria<select class="fld" id="ecat">${opCat('saida', l.cat
 }
 function formExtra(f, vals) {
   const l = E.get(f.id), a = amortizar(l);
-  abre({ t: 'extra', ...f, saldo: a.saldo }, `${cab('Pagamento extra')}<p class="sub">Abate o saldo devedor de ${esc(l.nome)}. A parcela continua igual e o prazo diminui.</p><label>Valor${mny('xvalor', 0, 'val').replace('<input', '<input data-foco')}</label><label>Data<input class="fld" type="date" id="xdata" value="${hoje()}"></label><p class="prev" id="prev"></p><p class="est" id="est" role="status"></p><div class="ft"><button type="button" class="btn" data-a="descarta">Descartar</button><button class="btn p">Fechar</button></div>`, vals);
+  abre({ t: 'extra', ...f, saldo: a.saldo }, `${cab('Pagamento extra')}<label>Valor${mny('xvalor', 0, 'val').replace('<input', '<input data-foco')}</label><label>Data<input class="fld" type="date" id="xdata" value="${hoje()}"></label><p class="prev" id="prev"></p><p class="est" id="est" role="status"></p><div class="ft"><button type="button" class="btn" data-a="descarta">Descartar</button><button class="btn p">Fechar</button></div>`, vals);
 }
 function lerEmp() {
   const calc = fv('calc'), valor = cents($('evalor').value), inicio = $('inicio').value, pagas = Math.max(0, Math.floor(+$('pagas').value || 0)), n = Math.floor(+$('en').value || 0); let taxa = nTaxa($('taxa').value), parcela = cents($('parcela').value);
   const cur = F.doc0, extras = cur?.extras || [], falta = m => ({ falta: m });
-  if (!valor) return falta('Informe o valor do empréstimo.'); if (!/^\d{4}-\d\d-\d\d$/.test(inicio) || inicio < '1990' || inicio > '2100') return falta('Confira a data da 1ª parcela.');
-  if (calc !== 'juros') { if ($('taxa').value.trim() === '' || !(taxa >= 0 && taxa <= 1000)) return falta('Informe os juros. Se não tiver, use 0.'); if ($('per').value === 'a') taxa = ((1 + taxa / 100) ** (1 / 12) - 1) * 100; }
+  if (!valor) return falta('Informe o valor do empréstimo.'); if (!/^\d{4}-\d\d-\d\d$/.test(inicio) || inicio < '1990' || inicio > '2100') return falta('Data da 1ª parcela inválida.');
+  if (calc !== 'juros') { if ($('taxa').value.trim() === '' || !(taxa >= 0 && taxa <= 1000)) return falta('Informe os juros.'); if ($('per').value === 'a') taxa = ((1 + taxa / 100) ** (1 / 12) - 1) * 100; }
   if (calc !== 'prazo' && !(n >= 1 && n <= 720)) return falta('Informe o total de parcelas, de 1 a 720.');
   if (calc !== 'parcela' && !parcela) return falta('Informe o valor da parcela.');
   if (calc === 'parcela') parcela = parcelaDe(valor, taxa, n);
   if (calc === 'juros') { taxa = taxaDe(valor, parcela, n); if (taxa == null) return falta(`${n} parcelas de ${brl(parcela)} não cobrem ${brl(valor)}.`); }
   const l = { calc, valor, taxa, parcela, inicio, pagas, extras, n: calc === 'prazo' ? null : n }, a = amortizar(l);
-  if (!a.ok) return falta(a.min >= parcela ? `Com esses juros, a parcela precisa passar de ${brl(a.min)} para a dívida diminuir.` : 'Com essa parcela, o prazo passa de 60 anos.');
-  if (pagas > a.total) return falta(`O empréstimo tem ${a.total} parcelas, menos que as já pagas.`);
+  if (!a.ok) return falta(a.min >= parcela ? `Parcela mínima para estes juros: ${brl(a.min)}.` : 'Prazo acima de 60 anos.');
+  if (pagas > a.total) return falta(`Parcelas pagas acima do total, ${a.total}.`);
   return { l, a };
 }
 function aoMudar(alvo) {
@@ -315,21 +366,21 @@ function aoMudar(alvo) {
   if (F.t === 'lanc') {
     const en = fv('tipo') === 'entrada', c = $('cat'), at = c.value || c.dataset.ini, cs = cats(fv('tipo')); if (c.dataset.ini && !c.dataset.t && !cs.includes(c.dataset.ini)) cs.unshift(c.dataset.ini);
     if (c.dataset.t !== fv('tipo')) { const vai = cs.includes(at) ? at : en ? 'Salário' : 'Outros'; c.innerHTML = opCat(fv('tipo'), vai); c.value = vai; c.dataset.t = fv('tipo'); if (c.dataset.r) { c.value = c.dataset.r; delete c.dataset.r; } }
-    dlg.querySelectorAll('#sitw em').forEach((e, k) => e.textContent = en ? ['Já recebi', 'Vou receber'][k] : ['Já paguei', 'Vou pagar'][k]);
+    dlg.querySelectorAll('#sitw em').forEach((e, k) => e.textContent = en ? ['Recebido', 'A receber'][k] : ['Pago', 'A pagar'][k]);
     $('ldata').textContent = en ? 'Data' : 'Vencimento';
     if (alvo?.name === 'pago') F.auto = false;
     if (alvo?.id === 'data' && F.auto && alvo.value) $(alvo.value <= hoje() ? 'pago-1' : 'pago-0').checked = true;
     const r = fv('rep'), v = cents($('valor').value), n = +$('n')?.value, cd = !en && cartoes().get($('cartao').value), dt = $('data').value; $('cw').hidden = en; $('sitf').hidden = !!cd;
     if ($('nw')) { $('nw').hidden = r !== 'parc'; $('hval').hidden = r !== 'parc'; }
-    if (cd) { const f = dataOk(dt) && faturaDe(dt, cd); $('ldata').textContent = 'Data da compra'; $('hrep').textContent = (f ? `Entra na fatura de ${mesC(f)}, que vence em ${dataBR(diaEm(ymI(f), cd.vence))}.` : '') + (r === 'parc' && v && n > 1 ? ` São ${n} parcelas de ${brl(v)}, acompanhadas na aba Empréstimos.` : ''); } else $('hrep').textContent = r === 'parc' && v && n > 1 ? `${n} parcelas de ${brl(v)}, total de ${brl(v * n)}.` : r === 'mes' || r === 'ano' ? 'A situação vale só para esta data. As próximas entram em aberto.' : ''; $('hrep').hidden = !$('hrep').textContent;
+    if (cd) { const f = dataOk(dt) && faturaDe(dt, cd); $('ldata').textContent = 'Data da compra'; $('hrep').textContent = [f && `Fatura de ${mesC(f)}`, f && `vencimento ${dataBR(diaEm(ymI(f), cd.vence))}`, r === 'parc' && v && n > 1 && `${n} parcelas de ${brl(v)}`].filter(Boolean).join(' · '); } else $('hrep').textContent = r === 'parc' && v && n > 1 ? `${n} parcelas de ${brl(v)} · total ${brl(v * n)}` : ''; $('hrep').hidden = !$('hrep').textContent;
   } else if (F.t === 'emp') {
     const c = fv('calc'); $('tw').hidden = c === 'juros'; $('pw').hidden = c === 'parcela'; $('enw').hidden = c === 'prazo';
     if (alvo?.id === 'pagas') F.auto = false;
     if (alvo?.id === 'inicio' && F.auto && alvo.value > '1990') { const h = hoje(), d = ymI(h) - ymI(alvo.value) + (h.slice(8) >= alvo.value.slice(8) ? 1 : 0); $('pagas').value = Math.max(0, d); }
-    const r = lerEmp(); $('prev').textContent = r.falta || `${r.a.total} parcelas de ${brl(r.l.parcela)}${c === 'juros' ? `, juros de ${r.l.taxa.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% ao mês` : ''}. ${r.a.faltam ? `Faltam ${tempo(r.a.faltam)}, até ${mesC(r.a.fim)}.` : 'Já quitado.'} Juros no total: ${brl(r.a.juros)}.`;
+    const r = lerEmp(); $('prev').textContent = r.falta || [`${r.a.total} parcelas de ${brl(r.l.parcela)}`, c === 'juros' && `${r.l.taxa.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% ao mês`, r.a.faltam ? `término em ${mesC(r.a.fim)}` : 'quitado', `juros no total ${brl(r.a.juros)}`].filter(Boolean).join(' · ');
   } else if (F.t === 'extra') {
     const l = F.doc0, v = cents($('xvalor').value), a = amortizar(l), b = v && v <= F.saldo && amortizar({ ...l, extras: [...(l.extras || []), { apos: a.pagas, valor: v }] });
-    $('prev').textContent = !v ? 'Digite o valor para ver o novo prazo.' : !b ? `O saldo devedor é ${brl(F.saldo)}.` : b.faltam ? `Novo prazo: faltam ${tempo(b.faltam)}, até ${mesC(b.fim)}. Economia de ${brl(Math.max(0, a.juros - b.juros))} em juros.` : 'Esse valor quita o empréstimo.';
+    $('prev').textContent = !v ? `Saldo devedor ${brl(F.saldo)}` : !b ? `Valor acima do saldo devedor, ${brl(F.saldo)}` : b.faltam ? `Término em ${mesC(b.fim)} · restam ${tempo(b.faltam)} · economia de juros ${brl(Math.max(0, a.juros - b.juros))}` : 'Empréstimo quitado';
   }
 }
 // compra parcelada: um empréstimo sem juros, com as parcelas que já venceram marcadas
@@ -343,10 +394,10 @@ function monta() {
   const ok = d => /^\d{4}-\d\d-\d\d$/.test(d) && d > '1990' && d < '2100';
   if (F.t === 'lanc') {
     const v = { tipo: fv('tipo'), desc: $('desc').value.trim() || $('cat').value, valor: cents($('valor').value), data: $('data').value, cat: $('cat').value }, cid = v.tipo === 'saida' ? $('cartao').value : '', cd = cartoes().get(cid), pago = cd ? dataOk(v.data) && diaEm(ymI(faturaDe(v.data, cd)), cd.vence) < hoje() : fv('pago') === '1';
-    if (!v.valor) return { falta: 'Falta o valor.' }; if (!ok(v.data)) return { falta: 'Confira a data.' };
+    if (!v.valor) return { falta: 'Informe o valor.' }; if (!ok(v.data)) return { falta: 'Data inválida.' };
     const vm = v.data.slice(0, 7), fim = (ch, sel) => cd ? { ch, ir: 'cartoes', st: { card: cid, fat: F.doc0?.data === v.data && F.doc0?.fat || faturaDe(v.data, cd), cf: 'todas' }, msg: `${F.key ? 'Compra atualizada' : 'Compra lançada'} na fatura de ${mesC(faturaDe(v.data, cd))}` } : ({ ch, ir: 'lancamentos', st: { ym: vm, sel, f: 'todos', cat: '', q: '' }, msg: F.key ? 'Lançamento atualizado' : 'Lançado em ' + mes(vm) });
     if (!F.serie) {
-      const rep = fv('rep'), n = Math.floor(+$('n').value); if (rep === 'parc' && !(n >= 2 && n <= 480)) return { falta: 'Use de 2 a 480 parcelas.' };
+      const rep = fv('rep'), n = Math.floor(+$('n').value); if (rep === 'parc' && !(n >= 2 && n <= 480)) return { falta: 'Parcelas: de 2 a 480.' };
       const id = F.key ? F.key.split('|')[0] : F.nid;
       if (cd && rep === 'parc') return fim([...(F.key ? [['lancamentos', id, null]] : []), ['emprestimos', F.nid, parcelado({ nome: v.desc, v: v.valor, n, inicio: v.data, cat: v.cat, cartao: cid }, cd)]]);
       return fim([['lancamentos', id, { ...v, ...(cd ? { cartao: cid, ...(F.doc0?.fat && F.doc0.data === v.data && F.doc0.cartao === cid ? { fat: F.doc0.fat } : {}) } : {}), rep, ...(rep === 'parc' ? { n } : {}), m: { [vm]: { pago } }, ...marca(F.doc0) }]], id + '|' + vm);
@@ -360,9 +411,9 @@ function monta() {
     const nid = k === 1 ? id : F.nid, ch = [['lancamentos', nid, nd]]; if (k > 1) ch.unshift(['lancamentos', id, corta({ ...d, m: om }, slot, k)]);
     return fim(ch, nid + '|' + vm);
   }
-  if (F.t === 'emp') { const r = lerEmp(); if (r.falta) return r; const id = F.id || F.nid; return { ch: [['emprestimos', id, { ...F.doc0, nome: $('nome').value.trim() || 'Empréstimo', ...r.l, ...($('ecat') ? { cat: $('ecat').value } : {}) }]], ir: 'emprestimos', st: { loan: id, extra: 0 }, msg: F.id ? 'Empréstimo atualizado' : 'Empréstimo cadastrado' }; }
+  if (F.t === 'emp') { const r = lerEmp(); if (r.falta) return r; const id = F.id || F.nid; return { ch: [['emprestimos', id, { ...F.doc0, nome: $('nome').value.trim() || 'Empréstimo', ...r.l, ...($('ecat') ? { cat: $('ecat').value } : {}) }]], ...(F.doc0 && ehParc(F.doc0) ? { ir: 'parcelados', st: { pc: id }, msg: 'Compra atualizada' } : { ir: 'emprestimos', st: { loan: id, extra: 0 }, msg: F.id ? 'Empréstimo atualizado' : 'Empréstimo cadastrado' }) }; }
   const l = F.doc0, v = cents($('xvalor').value), data = $('xdata').value;
-  if (!v) return { falta: 'Falta o valor.' }; if (v > F.saldo) return { falta: `O valor passa do saldo devedor, ${brl(F.saldo)}.` }; if (!ok(data)) return { falta: 'Confira a data.' };
+  if (!v) return { falta: 'Informe o valor.' }; if (v > F.saldo) return { falta: `Valor acima do saldo devedor, ${brl(F.saldo)}.` }; if (!ok(data)) return { falta: 'Data inválida.' };
   return { ch: [['emprestimos', F.id, { ...l, extras: [...(l.extras || []), { id: F.nid, apos: amortizar(l).pagas, valor: v, data }] }]], ir: 'emprestimos', st: { loan: F.id }, msg: 'Pagamento extra registrado' };
 }
 // grava sozinho: sempre recalcula a partir de como estava ao abrir, então corrigir não duplica nada
@@ -380,7 +431,7 @@ function gravaForm() {
 }
 function estado() {
   const e = $('est'); if (!e || !F) return;
-  const [m, c] = F.falta ? [F.falta + (F.res ? ' Por enquanto vale o último valor gravado.' : ' Assim que preencher, eu gravo.'), 'warn2'] : !F.res ? ['Grava sozinho enquanto você preenche.', ''] : demo ? ['Exemplo: nada é gravado.', ''] : erroSalvar ? ['Não consegui gravar no arquivo.', 'warn2'] : pend.size ? ['Gravando…', ''] : ['Gravado.', 'bom'];
+  const [m, c] = F.falta ? [F.mexeu ? F.falta : '', 'warn2'] : !F.res || demo ? ['', ''] : erroSalvar ? ['Falha ao gravar no arquivo.', 'warn2'] : pend.size ? ['Gravando…', ''] : ['Gravado.', 'bom'];
   e.className = 'est ' + c; if (e.textContent !== m) e.textContent = m;
 }
 const volta = f => { for (const a of f.base.values()) grava(...a); render(); };
@@ -388,7 +439,7 @@ function fecha() {
   const f = F; gravaForm(); const vals = f?.falta ? [...dlg.querySelectorAll('input,select')].filter(e => e.id).map(e => [e.id, e.type === 'radio' ? e.checked : e.value]) : null;
   F = null; fechaDlg(); if (!f || !FORMS[f.t]) return;
   if (f.res) { Object.assign(S, f.res.st); if (S.tab !== f.res.ir) ir(f.res.ir); else render(); }
-  if (f.falta) avisa((f.res ? 'Ficou o último valor gravado. ' : 'Não gravei. ') + f.falta, () => FORMS[f.t](f.f0, vals), 'Continuar');
+  if (f.falta) avisa((f.res ? 'Mantido o último valor gravado. ' : 'Não gravado. ') + f.falta, () => FORMS[f.t](f.f0, vals), 'Continuar');
   else if (f.res) avisa(f.res.msg, () => volta(f));
 }
 function descarta() { const f = F; clearTimeout(tG); F = null; fechaDlg(); if (f.res) { volta(f); avisa('Alterações descartadas'); } }
@@ -406,22 +457,17 @@ function pagaFat(id, f, sim) {
   for (const i of itensDet(ymI(f) + 1)) if (i.kind === 'emp' && i.cartao === id && i.ym === f) { const l = e.get(i.id) || E.get(i.id); e.set(i.id, { ...l, pagas: sim ? Math.max(l.pagas || 0, i.k) : Math.min(l.pagas || 0, i.k - 1) }); }
   for (const [k, l] of e) ch.push(['emprestimos', k, l]); return ch;
 }
-// mostra de onde saiu o valor, para dar para conferir
-function prova(c, B, X) {
-  const n = q => (q < 0 ? '−' : '') + brl(Math.abs(q)), q = `${dataBR(B.em).slice(0, 5)}${B.hora ? ' às ' + B.hora : ''}`, dias = diasEntre(B.em, hoje());
-  const conta = X.fechada ? `Limite usado ${n(B.usado)} − parcelas futuras ${n(X.futuras)} = fatura fechada ${n(X.fechada)} + fatura atual ${n(X.valor)}` : `Limite usado ${n(B.usado)} − parcelas futuras ${n(X.futuras)} = ${n(X.valor)}`;
-  const [k, t] = X.digitado ? ['ok', `<b>Valor que você conferiu no app: ${n(X.valor)}</b><br>Vale até o banco mandar dados novos.`] : X.velho ? ['al', `<b>O banco ainda não atualizou o limite deste cartão.</b><br>O valor abaixo é a soma das compras menos os pagamentos. Confira com o app.`] : ['ok', `<b>Valor informado pelo banco</b><br>${conta}`];
-  return `<div class="prova ${k}">${ic(k === 'ok' ? 'ok' : 'alerta')}<p>${t}</p><small>Dados do banco de ${q}${dias > 1 ? `, há ${dias} dias. Rode o Sincronizar Bancos.bat` : ''}</small></div>`;
-}
-function telaCompra(v) {
-  const i = acha(v), c = cartoes().get(i.id), k = chaveDesc(i.desc);
-  troca2(`<div class="hd"><h2>${esc(i.desc)}</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div><p class="sub">${brl(Math.abs(i.valor))} em ${dataBR(i.data)}${i.parc ? `, parcela ${i.parc[0]} de ${i.parc[1]}` : ''}. O valor vem do banco e não muda aqui.</p><label>Categoria<select class="fld" id="kc">${cats('saida').map(x => `<option ${x === i.cat ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label><p class="hint">Vale para todas as compras com este nome.</p><div class="ft"><button class="btn p">Salvar categoria</button></div>`);
+const atualiza = (B, X) => `<span class="upb ${X.velho ? 'al' : ''}">${X.velho ? 'Limite desatualizado no banco · ' : ''}Atualizado em ${dataBR(B.em).slice(0, 5)}${B.hora ? ', ' + B.hora : ''}</span>`;
+function telaCompra(v) { const i = acha(v); catCompra(i.desc, i.cat, [i.desc], `${dataBR(i.data)} · ${brl(Math.abs(i.valor))}${i.parc ? ` · ${i.parc[0]} de ${i.parc[1]}` : ''}`); }
+function catCompra(nome, atual, descs, info = '') {
+  const ks = new Set(descs.map(chaveDesc));
+  troca2(`<div class="hd"><h2>${esc(nome)}</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div>${info ? `<p class="sub">${info}</p>` : ''}<label>Categoria<select class="fld" id="kc">${cats('saida').map(x => `<option ${x === atual ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label><div class="ft"><button class="btn p">Salvar</button></div>`);
   $('c2x').onclick = () => dl2.close();
-  dl2.querySelector('form').onsubmit = e => { e.preventDefault(); const cat = $('kc').value; dl2.close(); if (cat === i.cat) return; const ch = [['ajustes', 'importacao', { ...aj(), regras: { ...aj().regras, ['s:' + k]: cat } }]]; for (const [id, x] of cartoes()) if (x.banco?.itens.some(q => chaveDesc(q.desc) === k)) ch.push(['ajustes', idC(id), { ...x, banco: { ...x.banco, itens: x.banco.itens.map(q => chaveDesc(q.desc) === k ? { ...q, cat } : q) } }]); muda(ch, 'Categoria trocada'); };
+  dl2.querySelector('form').onsubmit = e => { e.preventDefault(); const cat = $('kc').value; dl2.close(); if (cat === atual) return; const tem = q => ks.has(chaveDesc(q.desc)), ch = [['ajustes', 'importacao', { ...aj(), regras: { ...aj().regras, ...Object.fromEntries([...ks].filter(Boolean).map(k => ['s:' + k, cat])) } }]]; for (const [id, x] of cartoes()) if (x.banco?.itens.some(tem)) ch.push(['ajustes', idC(id), { ...x, banco: { ...x.banco, itens: x.banco.itens.map(q => tem(q) ? { ...q, cat } : q) } }]); muda(ch, 'Categoria alterada'); };
 }
 function telaCart() {
-  const cs = [...cartoes()], topo = b => `<div class="top"><div class="sp"><h1>Cartões</h1><p class="sub">${cs.length ? 'Os gastos de cada fatura, compra por compra' : 'Veja os gastos separados por cartão e por fatura'}</p></div>${b}</div>`;
-  if (!cs.length) { main.innerHTML = topo('') + `<section class="panel"><div class="none"><b>Nenhum cartão cadastrado</b>Cadastre o cartão com o dia em que a fatura vence. Depois importe a fatura ou lance as compras.<br><button class="btn w" data-a="novocard">${ic('mais')}Cadastrar cartão</button> <button class="btn w" data-a="extrato">${ic('sobeArq')}Importar fatura</button></div></section>`; return; }
+  const cs = [...cartoes()], topo = b => `<div class="top"><div class="sp"><h1>Cartões</h1></div>${b}</div>`;
+  if (!cs.length) { main.innerHTML = topo('') + `<section class="panel"><div class="none"><b>Nenhum cartão</b><button class="btn w" data-a="novocard">${ic('mais')}Cadastrar cartão</button> <button class="btn w" data-a="extrato">${ic('sobeArq')}Importar fatura</button></div></section>`; return; }
   const [id, c] = cs.find(x => x[0] === S.card) || cs[0], h0 = ymI(ymHoje()) + 13, lst = itens(h0), B = c.banco, X = B && espelho(c, B), aberta = B ? X.at : faturaDe(hoje(), c); S.card = id;
   const meu = lst.filter(i => i.kind === 'fat' && i.id === id); S.fat ||= meu.find(i => !i.pago || i.credito)?.slot || aberta;
   const f = S.fat, H = Math.max(h0, ymI(f) + 8), det = itensDet(H).filter(i => i.cartao === id), fat = itens(H).find(i => i.key === id + '|f' + f), its = det.filter(i => i.ym === f).sort((a, b) => a.data < b.data ? 1 : -1);
@@ -429,50 +475,50 @@ function telaCart() {
   const win = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map(d => iYm(ymI(f) + d)), mx = Math.max(1, ...win.map(tot)), g = {}; its.forEach(i => g[i.cat] = (g[i.cat] || 0) + i.valor);
   const emAberto = itens(H).filter(i => i.kind === 'fat' && i.id === id && !i.pago).reduce((q, i) => q + i.jaPago, 0), cat = Object.entries(g).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), uso = B ? B.usado : c.limite ? det.filter(i => !i.pago && (i.kind === 'emp' || i.rep === 'nao' || i.ym <= aberta)).reduce((s, i) => s + i.valor, 0) - emAberto : 0, up = c.limite ? Math.round(uso / c.limite * 100) : 0;
   const FC = { todas: ['Todas', () => 1], vista: ['À vista', i => !ehP(i)], parc: ['Parceladas', ehP] }, v = its.filter(FC[S.cf][1]), st = !fat ? 'Sem gastos' : fat.credito ? 'Com crédito' : fat.pago ? 'Paga' : ven < hoje() ? 'Atrasada' : hoje() < fec ? 'Aberta' : 'Fechada', n = diasEntre(hoje(), ven);
-  main.innerHTML = topo(B ? '' : `<button class="btn" data-a="extrato" data-v="${esc(id)}" data-k="ci">${ic('sobeArq')}Importar fatura</button><button class="btn p" data-a="compra" data-k="cn">${ic('mais')}Nova compra</button>`) +
+  main.innerHTML = topo(B ? atualiza(B, X) : `<button class="btn" data-a="extrato" data-v="${esc(id)}" data-k="ci">${ic('sobeArq')}Importar fatura</button><button class="btn p" data-a="compra" data-k="cn">${ic('mais')}Nova compra</button>`) +
 `<div class="ccs">${cs.map(([k, x], i) => { const a = x.banco ? espelho(x, x.banco).at : faturaDe(hoje(), x), q = itens(h0).find(y => y.key === k + '|f' + a); return `<button class="cc" style="--c:linear-gradient(135deg,${CORES[i % 6]})" data-a="selcard" data-v="${esc(k)}" data-k="cc${esc(k)}" aria-pressed="${k === id}"><span class="chip"></span><b>${esc(x.nome)}</b><small>Fatura de ${mesC(a)}</small><strong>${q?.credito ? '−' + brl(q.credito) : brl(q ? (q.pago ? q.compras : q.falta) : 0)}</strong></button>`; }).join('')}<button class="cc nv" data-a="novocard" data-k="ccn">${ic('mais')}Novo cartão</button></div>
-<section class="k3"><div class="card"><p class="sub">${liq == null ? 'Fatura de ' : liq < 0 ? 'Crédito na fatura de ' : 'Falta pagar da fatura de '}${mesC(f)}</p><div class="num">${neg(liq ?? T)}</div></div><div class="card"><p class="sub">Já lançado na fatura de ${mesC(px)}</p><div class="num">${brl(tot(px))}</div></div><div class="card"><p class="sub">Parcelas que ainda vêm depois</p><div class="num">${brl(fut)}</div></div></section>
-${B ? prova(c, B, X) : ''}<section class="card fats"><div class="row"><button class="ic" data-a="fatura" data-v="${iYm(ymI(f) - 1)}" data-k="fa" aria-label="Fatura anterior">${ic('esq')}</button><h2 class="sp" style="text-align:center">Fatura de ${mes(f)}</h2><button class="ic" data-a="fatura" data-v="${px}" data-k="fp" aria-label="Próxima fatura">${ic('dir')}</button></div><div class="mini big9">${win.map(k => `<button class="${k === f ? 'on' : k > aberta ? 'fu' : ''}" data-a="fatura" data-v="${k}" data-k="fm${k}" data-tip="${mesC(k)}|${brl(tot(k))}" aria-label="Fatura de ${mes(k)}, ${brl(tot(k))}"><i style="height:${Math.max(0, tot(k)) / mx * 74}%"></i><span>${M3[k.slice(5) - 1]}</span></button>`).join('')}</div></section>
+<section class="k3"><div class="card"><p class="sub">${liq == null ? 'Fatura de ' : liq < 0 ? 'Crédito em ' : 'A pagar em '}${mesC(f)}</p><div class="num">${neg(liq ?? T)}</div></div><div class="card"><p class="sub">Fatura de ${mesC(px)}</p><div class="num">${brl(tot(px))}</div></div><div class="card"><p class="sub">Parcelas futuras</p><div class="num">${brl(fut)}</div></div></section>
+<section class="card fats"><div class="row"><button class="ic" data-a="fatura" data-v="${iYm(ymI(f) - 1)}" data-k="fa" aria-label="Fatura anterior">${ic('esq')}</button><h2 class="sp" style="text-align:center">Fatura de ${mes(f)}</h2><button class="ic" data-a="fatura" data-v="${px}" data-k="fp" aria-label="Próxima fatura">${ic('dir')}</button></div><div class="mini big9">${win.map(k => `<button class="${k === f ? 'on' : k > aberta ? 'fu' : ''}" data-a="fatura" data-v="${k}" data-k="fm${k}" data-tip="${mesC(k)}|${brl(tot(k))}" aria-label="Fatura de ${mes(k)}, ${brl(tot(k))}"><i style="height:${Math.max(0, tot(k)) / mx * 74}%"></i><span>${M3[k.slice(5) - 1]}</span></button>`).join('')}</div></section>
 <section class="panel" style="margin-top:18px"><div class="tabs">${Object.entries(FC).map(([k, [t, fn]]) => `<button data-a="cfiltro" data-v="${k}" data-k="cf${k}" aria-pressed="${S.cf === k}">${t}<em>${its.filter(fn).length}</em></button>`).join('')}</div>
-<div class="split"><div class="list">${v.length ? v.map(i => `<div class="it"><button class="open" style="padding-left:8px" data-a="abrec" data-v="${esc(i.key)}" data-k="co${esc(i.key)}"><span class="cic">${icCat(i)}</span><span class="t"><b>${esc(i.desc)}</b><small>${dataBR(i.data).slice(0, 5)} · ${esc(i.cat)}</small></span>${i.parc ? `<span class="pill" style="display:block!important">${i.parc[0]} de ${i.parc[1]}</span>` : ''}<span class="vl ${i.valor < 0 ? 'in' : ''}">${i.valor < 0 ? '+ ' : ''}${brl(Math.abs(i.valor))}</span></button></div>`).join('') : `<div class="none"><b>Nenhuma compra aqui</b>${B ? 'O banco não mostra compras nesta fatura.' : 'Importe a fatura ou lance uma compra neste cartão.'}</div>`}</div>
-<div class="det"><div class="hd"><span class="bigic">${ic('cartao')}</span><div><h2>${esc(c.nome)}</h2><p>Fecha dia ${c.fecha} e vence dia ${c.vence}</p></div><span class="pill ${st === 'Atrasada' ? 'late' : ''}">${st}</span></div>
+<div class="split"><div class="list">${v.length ? v.map(i => `<div class="it"><button class="open" style="padding-left:8px" data-a="abrec" data-v="${esc(i.key)}" data-k="co${esc(i.key)}"><span class="cic">${icCat(i)}</span><span class="t"><b>${esc(i.desc)}</b><small>${dataBR(i.data).slice(0, 5)} · ${esc(i.cat)}</small></span>${i.parc ? `<span class="pill" style="display:block!important">${i.parc[0]} de ${i.parc[1]}</span>` : ''}<span class="vl ${i.valor < 0 ? 'in' : ''}">${i.valor < 0 ? '+ ' : ''}${brl(Math.abs(i.valor))}</span></button></div>`).join('') : `<div class="none"><b>Nenhuma compra</b></div>`}</div>
+<div class="det"><div class="hd"><span class="bigic">${ic('cartao')}</span><div><h2>${esc(c.nome)}</h2><p>Fechamento dia ${c.fecha} · vencimento dia ${c.vence}</p></div><span class="pill ${st === 'Atrasada' ? 'late' : ''}">${st}</span></div>
 <div class="hero" style="margin-bottom:18px"><strong style="font-size:clamp(34px,4.6vw,52px);line-height:1">${neg(liq ?? T)}</strong><div>${!fat || fat.pago && n >= 0 ? 'Vencimento' : fat.pago ? 'Venceu em' : n < 0 ? 'Venceu em' : n === 0 ? 'Vence hoje' : `Vence em ${n} dia${n > 1 ? 's' : ''}`}<b>${dataBR(ven)}</b></div></div>
-${P || B && fat?.pagos.length ? `<div class="pgs"><div><span class="sp">Compras</span><b>${brl(T)}</b></div>${fat.pagos.map(p => `<div><span class="sp">${p.resto ? (p.valor > 0 ? 'Outros pagamentos ou descontos no banco' : 'Outros gastos ou encargos no banco') : p.credito ? 'Crédito da fatura anterior' : p.ajuste ? 'Ajuste para bater com o app' : 'Pago em ' + dataBR(p.data).slice(0, 5)}</span><b>${p.valor < 0 ? '+' : '−'} ${brl(Math.abs(p.valor))}</b>${p.mao ? `<button data-a="delpg" data-v="${esc(id)}" data-e="${esc(p.id)}" aria-label="Excluir pagamento de ${brl(p.valor)}">${ic('x')}</button>` : ''}</div>`).join('')}</div>` : ''}${c.limite ? `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Limite usado, com parcelas futuras</p><b>${up}%</b></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, up))}%"></i></div><p style="margin:7px 0 18px">${brl(Math.max(0, uso))} de ${brl(c.limite)}</p>` : ''}
-${cat.length ? `<p style="margin-bottom:10px">Onde você gastou</p><div class="cbars">${cat.slice(0, 6).map(([k, q]) => `<div><div class="row"><span class="sp">${esc(k)}</span><b>${brl(q)}</b></div><div class="bar"><i style="width:${q / cat[0][1] * 100}%"></i></div></div>`).join('')}</div>` : ''}
-<div class="acts">${fat && (!B || f === X.at) ? `<button class="btn w" data-a="conferir" data-v="${esc(id)}" data-k="cv">Conferir com o app</button>` : ''}${fat && !fat.credito && !B ? `<button class="btn g" data-a="pagafat" data-v="${esc(id)}" data-k="cp">${fat.pago ? 'Marcar como não paga' : 'Marcar fatura como paga'}</button>${fat.pago ? '' : `<button class="btn g" data-a="pagoparte" data-v="${esc(id)}" data-k="cq">Paguei uma parte</button>`}` : ''}<button class="btn g" data-a="editcard" data-v="${esc(id)}" data-k="ce">${ic('lapis')}Editar cartão</button><button class="ic g" data-a="delcard" data-v="${esc(id)}" data-k="cx" aria-label="Excluir cartão">${ic('lixo')}</button></div></div></div></section>`;
+${P || B && fat?.pagos.length ? `<div class="pgs"><div><span class="sp">Compras</span><b>${brl(T)}</b></div>${fat.pagos.map(p => `<div><span class="sp">${p.resto ? (p.valor > 0 ? 'Outros abatimentos' : 'Outros encargos') : p.credito ? 'Crédito da fatura anterior' : p.ajuste ? 'Ajuste' : 'Pago em ' + dataBR(p.data).slice(0, 5)}</span><b>${p.valor < 0 ? '+' : '−'} ${brl(Math.abs(p.valor))}</b>${p.mao ? `<button data-a="delpg" data-v="${esc(id)}" data-e="${esc(p.id)}" aria-label="Excluir pagamento de ${brl(p.valor)}">${ic('x')}</button>` : ''}</div>`).join('')}</div>` : ''}${c.limite ? `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Limite usado</p><b>${up}%</b></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, up))}%"></i></div><p style="margin:7px 0 18px">${brl(Math.max(0, uso))} de ${brl(c.limite)}</p>` : ''}
+${cat.length ? `<p style="margin-bottom:10px">Gastos por categoria</p><div class="cbars">${cat.slice(0, 6).map(([k, q]) => `<div><div class="row"><span class="sp">${esc(k)}</span><b>${brl(q)}</b></div><div class="bar"><i style="width:${q / cat[0][1] * 100}%"></i></div></div>`).join('')}</div>` : ''}
+<div class="acts">${fat && (!B || f === X.at) ? `<button class="btn w" data-a="conferir" data-v="${esc(id)}" data-k="cv">Ajustar valor</button>` : ''}${fat && !fat.credito && !B ? `<button class="btn g" data-a="pagafat" data-v="${esc(id)}" data-k="cp">${fat.pago ? 'Marcar como não paga' : 'Marcar como paga'}</button>${fat.pago ? '' : `<button class="btn g" data-a="pagoparte" data-v="${esc(id)}" data-k="cq">Pagamento parcial</button>`}` : ''}<button class="btn g" data-a="editcard" data-v="${esc(id)}" data-k="ce">${ic('lapis')}Editar cartão</button><button class="ic g" data-a="delcard" data-v="${esc(id)}" data-k="cx" aria-label="Excluir cartão">${ic('lixo')}</button></div></div></div></section>`;
 }
 // a pessoa diz quanto o app do cartão mostra; o gestor acha o pagamento que explica a diferença ou registra um ajuste
 function telaConfere(id, f) {
   const c = cartoes().get(id), i = itens(hz()).find(x => x.key === id + '|f' + f); if (!i) return; const nosso = c.banco ? i.saldo : i.compras - i.jaPago;
-  troca2(`<div class="hd"><h2>Conferir com o app do cartão</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div><p class="sub">Abra o app do ${esc(c.nome)} e veja o valor da fatura de ${mesC(f)}. Aqui está ${nosso < 0 ? '−' : ''}${brl(Math.abs(nosso))}.</p>${opt('ksn', [['1', 'Tenho a pagar'], ['-1', 'Tenho crédito (negativo)']], nosso < 0 ? '-1' : '1')}<label>Valor que aparece no app${mny('kl', 0, 'val')}</label><p class="est warn2" id="c2e" role="alert"></p><div class="ft"><button class="btn p">Conferir</button></div>`);
+  troca2(`<div class="hd"><h2>Ajustar fatura de ${mesC(f)}</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div><p class="sub">Valor atual: ${nosso < 0 ? '−' : ''}${brl(Math.abs(nosso))}</p>${opt('ksn', [['1', 'A pagar'], ['-1', 'Crédito']], nosso < 0 ? '-1' : '1')}<label>Valor no app do cartão${mny('kl', 0, 'val')}</label><p class="est warn2" id="c2e" role="alert"></p><div class="ft"><button class="btn p">Salvar</button></div>`);
   $('c2x').onclick = () => dl2.close(); $('kl').focus(); $('kl').oninput = e => { const q = cents(e.target.value); e.target.value = q ? brl(q) : ''; };
   dl2.querySelector('form').onsubmit = e => {
-    e.preventDefault(); const t = $('kl').value; if (!t.trim()) return void ($('c2e').textContent = 'Digite o valor que aparece no app.'); const alvo = cents(t) * +dl2.querySelector('[name=ksn]:checked').value, dif = nosso - alvo; dl2.close();
-    if (!dif) return avisa('Está certo, bate com o app.');
-    if (c.banco) return void muda([['ajustes', idC(id), { ...c, banco: { ...c.banco, conf: { fat: f, valor: alvo } } }]], 'Agora bate com o app');
+    e.preventDefault(); const t = $('kl').value; if (!t.trim()) return void ($('c2e').textContent = 'Informe o valor.'); const alvo = cents(t) * +dl2.querySelector('[name=ksn]:checked').value, dif = nosso - alvo; dl2.close();
+    if (!dif) return avisa('Valor confirmado');
+    if (c.banco) return void muda([['ajustes', idC(id), { ...c, banco: { ...c.banco, conf: { fat: f, valor: alvo } } }]], 'Valor ajustado');
     const ps = c.pagos || [], aqui = new Set(i.pagos.map(p => p.id)), poe = (x, m) => muda([['ajustes', idC(id), { ...c, pagos: x }]], m), f1 = k => iYm(ymI(f) + k);
     const falta = ps.find(p => !aqui.has(p.id) && p.valor === dif && !p.ajuste), sobra = ps.find(p => aqui.has(p.id) && p.valor === -dif && !p.ajuste);
-    if (falta) return poe(ps.map(p => p === falta ? { ...p, fat: f } : p), `Era o pagamento de ${dataBR(falta.data).slice(0, 5)}. Agora bate com o app`);
-    if (sobra) return poe(ps.map(p => p === sobra ? { ...p, fat: f1(p.data.slice(0, 7) < f ? -1 : 1) } : p), `O pagamento de ${dataBR(sobra.data).slice(0, 5)} era de outra fatura. Agora bate com o app`);
+    if (falta) return poe(ps.map(p => p === falta ? { ...p, fat: f } : p), `Pagamento de ${dataBR(falta.data).slice(0, 5)} movido para esta fatura`);
+    if (sobra) return poe(ps.map(p => p === sobra ? { ...p, fat: f1(p.data.slice(0, 7) < f ? -1 : 1) } : p), `Pagamento de ${dataBR(sobra.data).slice(0, 5)} movido para outra fatura`);
     const sem = ps.filter(p => !(p.ajuste && p.fat === f)), velho = ps.filter(p => p.ajuste && p.fat === f).reduce((s, p) => s + p.valor, 0), v = dif + velho;
-    poe(v ? [...sem, { id: novoId(), data: hoje(), valor: v, fat: f, mao: true, ajuste: true }] : sem, 'Ajustado. Agora bate com o app');
+    poe(v ? [...sem, { id: novoId(), data: hoje(), valor: v, fat: f, mao: true, ajuste: true }] : sem, 'Valor ajustado');
   };
 }
 function telaParte(id, f) {
   const c = cartoes().get(id), i = itens(hz()).find(x => x.key === id + '|f' + f); if (!i) return;
-  troca2(`<div class="hd"><h2>Pagamento da fatura</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div><p class="sub">Fatura de ${mesC(f)} do ${esc(c.nome)}. Falta pagar ${brl(i.falta)}.</p><label>Valor que você pagou${mny('kl', 0, 'val')}</label><label>Data<input class="fld" type="date" id="kd" value="${hoje()}"></label><p class="est warn2" id="c2e" role="alert"></p><div class="ft"><button class="btn p">Registrar pagamento</button></div>`);
+  troca2(`<div class="hd"><h2>Pagamento da fatura</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div><p class="sub">${esc(c.nome)} · ${mesC(f)} · a pagar ${brl(i.falta)}</p><label>Valor pago${mny('kl', 0, 'val')}</label><label>Data<input class="fld" type="date" id="kd" value="${hoje()}"></label><p class="est warn2" id="c2e" role="alert"></p><div class="ft"><button class="btn p">Registrar pagamento</button></div>`);
   $('c2x').onclick = () => dl2.close(); $('kl').focus(); $('kl').oninput = e => { const q = cents(e.target.value); e.target.value = q ? brl(q) : ''; };
-  dl2.querySelector('form').onsubmit = e => { e.preventDefault(); const v = cents($('kl').value), d = $('kd').value; if (!v) return void ($('c2e').textContent = 'Informe o valor.'); if (!dataOk(d)) return void ($('c2e').textContent = 'Confira a data.'); dl2.close(); muda([['ajustes', idC(id), { ...c, pagos: [...(c.pagos || []), { id: novoId(), data: d, valor: v, fat: f, mao: true }] }]], 'Pagamento registrado'); };
+  dl2.querySelector('form').onsubmit = e => { e.preventDefault(); const v = cents($('kl').value), d = $('kd').value; if (!v) return void ($('c2e').textContent = 'Informe o valor.'); if (!dataOk(d)) return void ($('c2e').textContent = 'Data inválida.'); dl2.close(); muda([['ajustes', idC(id), { ...c, pagos: [...(c.pagos || []), { id: novoId(), data: d, valor: v, fat: f, mao: true }] }]], 'Pagamento registrado'); };
 }
 function telaCartao(id, pronto, r) {
   const c = id ? cartoes().get(id) : { nome: r?.info?.nome || (r?.conta !== 'Cartão' && r?.pre !== 'fat' ? r?.conta : '') || '', vence: r?.info?.vence || '', fecha: r?.info?.fecha || '', limite: r?.info?.limite || 0 };
   troca2(`<div class="hd"><h2>${id ? 'Editar cartão' : 'Novo cartão'}</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div><label>Nome do cartão<input class="fld" id="kn" maxlength="30" autocomplete="off" placeholder="Ex.: Mercado Pago" value="${esc(c.nome)}"></label>
-<div class="c2"><label>Dia do vencimento<input class="fld" id="kv" type="number" inputmode="numeric" min="1" max="31" value="${c.vence}"></label><label>Dia do fechamento<input class="fld" id="kf" type="number" inputmode="numeric" min="1" max="31" value="${c.fecha}"></label></div><p class="hint" style="margin-top:-6px">O fechamento está no app do cartão, como "melhor dia de compra". Se deixar vazio, uso 7 dias antes do vencimento.</p>
-<label>Limite, se quiser acompanhar${mny('kl', c.limite)}</label><p class="est warn2" id="c2e" role="alert"></p><div class="ft"><button class="btn p">${id ? 'Salvar cartão' : 'Criar cartão'}</button></div>`);
+<div class="c2"><label>Dia do vencimento<input class="fld" id="kv" type="number" inputmode="numeric" min="1" max="31" value="${c.vence}"></label><label>Dia do fechamento<input class="fld" id="kf" type="number" inputmode="numeric" min="1" max="31" value="${c.fecha}"></label></div>
+<label>Limite${mny('kl', c.limite)}</label><p class="est warn2" id="c2e" role="alert"></p><div class="ft"><button class="btn p">${id ? 'Salvar cartão' : 'Criar cartão'}</button></div>`);
   $('c2x').onclick = () => dl2.close(); $('kn').focus(); $('kl').oninput = e => { const q = cents(e.target.value); e.target.value = q ? brl(q) : ''; };
   dl2.querySelector('form').onsubmit = e => {
     e.preventDefault(); const nome = limpa($('kn').value), v = +$('kv').value, er = m => $('c2e').textContent = m; let f = +$('kf').value; const d = x => Number.isInteger(x) && x >= 1 && x <= 31;
-    if (!nome) return er('Escreva o nome do cartão.'); if (!d(v)) return er('Informe o dia do vencimento, de 1 a 31.'); if (!f) f = v > 7 ? v - 7 : v + 23; if (!d(f)) return er('O dia do fechamento vai de 1 a 31.'); if (f === v) return er('O fechamento precisa ser diferente do vencimento.');
+    if (!nome) return er('Informe o nome do cartão.'); if (!d(v)) return er('Dia do vencimento: de 1 a 31.'); if (!f) f = v > 7 ? v - 7 : v + 23; if (!d(f)) return er('Dia do fechamento: de 1 a 31.'); if (f === v) return er('Fechamento e vencimento devem ser diferentes.');
     if (!demo && !live) return; const k = id || novoId(); dl2.close(); erroSalvar = false; grava('ajustes', idC(k), { faturas: {}, contas: [], ...(id ? c : {}), nome, vence: v, fecha: f, limite: cents($('kl').value) }); pronto(k);
   };
 }
@@ -480,7 +526,7 @@ function telaCartao(id, pronto, r) {
 /* ---------- categorias ---------- */
 const dl2 = $('dlg2'), mesmo = (a, b) => semAcento(a).trim().toLowerCase() === semAcento(b).trim().toLowerCase();
 const docCats = (t, l) => ['ajustes', 'categorias', { saida: minhas('saida'), entrada: minhas('entrada'), [t]: l }];
-function nomeRuim(t, n, menos) { return !n ? 'Escreva o nome da categoria.' : [...cats(t), 'Empréstimos'].some(k => k !== menos && mesmo(k, n)) ? `Já existe a categoria "${n}".` : ''; }
+function nomeRuim(t, n, menos) { return !n ? 'Informe o nome da categoria.' : [...cats(t), 'Empréstimos'].some(k => k !== menos && mesmo(k, n)) ? `Categoria "${n}" já existe.` : ''; }
 function troca2(html) { dl2.innerHTML = `<form novalidate>${html}</form>`; if (!dl2.open) dl2.showModal(); }
 // cria na hora, a partir do menu, e já deixa escolhida
 function novaCat(t, pronto) {
@@ -492,8 +538,8 @@ function telaCats(t) {
   const usa = n => [...L.values()].filter(d => d.tipo === t && (d.cat === n || Object.values(d.m || {}).some(o => o.cat === n))).length;
   troca2(`<div class="hd"><h2>Categorias</h2><button type="button" class="ic" id="c2x" aria-label="Fechar">${ic('x')}</button></div>${opt('c2t', [['saida', 'Saídas'], ['entrada', 'Entradas']], t)}
 <div class="nova"><input class="fld" id="c2n" maxlength="30" autocomplete="off" aria-label="Nome da nova categoria" placeholder="Nova categoria"><button class="btn p">${ic('mais')}Criar</button></div><p class="est warn2" id="c2e" role="alert"></p>
-${minhas(t).length ? `<fieldset><legend>Criadas por você</legend><div class="mcats">${minhas(t).map((n, i) => `<div><input class="fld" id="c2m${i}" maxlength="30" value="${esc(n)}" aria-label="Nome da categoria ${esc(n)}"><span class="hint">${usa(n) ? usa(n) + ' em uso' : 'sem uso'}</span><button type="button" class="ic" data-x="${i}" aria-label="Excluir ${esc(n)}">${ic('lixo')}</button></div>`).join('')}</div><p class="hint">Para mudar o nome, edite e saia do campo. Os lançamentos acompanham.</p></fieldset>` : ''}
-<fieldset><legend>Prontas</legend><div class="pcats">${Object.keys(t === 'entrada' ? CE : CS).map(n => `<span>${ic((t === 'entrada' ? CE : CS)[n])}${n}</span>`).join('')}</div></fieldset>`);
+${minhas(t).length ? `<fieldset><legend>Personalizadas</legend><div class="mcats">${minhas(t).map((n, i) => `<div><input class="fld" id="c2m${i}" maxlength="30" value="${esc(n)}" aria-label="Nome da categoria ${esc(n)}"><span class="hint">${usa(n) ? usa(n) + ' em uso' : 'sem uso'}</span><button type="button" class="ic" data-x="${i}" aria-label="Excluir ${esc(n)}">${ic('lixo')}</button></div>`).join('')}</div></fieldset>` : ''}
+<fieldset><legend>Padrão</legend><div class="pcats">${Object.keys(t === 'entrada' ? CE : CS).map(n => `<span>${ic((t === 'entrada' ? CE : CS)[n])}${n}</span>`).join('')}</div></fieldset>`);
   const f = dl2.querySelector('form'), er = m => $('c2e').textContent = m, vai = (ch, m) => { if (muda(ch, m)) telaCats(t); };
   $('c2x').onclick = () => dl2.close();
   f.onsubmit = e => { e.preventDefault(); const n = limpa($('c2n').value), x = nomeRuim(t, n); if (x) return er(x); vai([docCats(t, [...minhas(t), n])], `Categoria ${n} criada`); $('c2n').focus(); };
@@ -504,9 +550,9 @@ ${minhas(t).length ? `<fieldset><legend>Criadas por você</legend><div class="mc
     for (const [id, d] of L) { const tem = d.cat === a && d.tipo === t, m = {}; let mm = false; for (const [k, o] of Object.entries(d.m || {})) { const z = o.cat === a && (o.tipo || d.tipo) === t; m[k] = z ? { ...o, cat: n } : o; mm ||= z; } if (tem || mm) ch.push(['lancamentos', id, { ...d, cat: tem ? n : d.cat, m }]); }
     if (t === 'saida') for (const [id, l] of E) if (l.cat === a) ch.push(['emprestimos', id, { ...l, cat: n }]);
     const g = aj().regras || {}, p = t === 'entrada' ? 'e:' : 's:', rg = {}; for (const k in g) if (k.startsWith(p) && g[k] === a) rg[k] = n; if (Object.keys(rg).length) ch.push(ajustes({ regras: rg }));
-    vai(ch, `${a} agora é ${n}`);
+    vai(ch, `Categoria renomeada para ${n}`);
   };
-  f.onclick = e => { const b = e.target.closest('[data-x]'); if (!b) return; const n = minhas(t)[+b.dataset.x], q = usa(n); vai([docCats(t, minhas(t).filter(k => k !== n))], q ? `Categoria ${n} saiu da lista. Os lançamentos antigos continuam com ela` : `Categoria ${n} excluída`); };
+  f.onclick = e => { const b = e.target.closest('[data-x]'); if (!b) return; const n = minhas(t)[+b.dataset.x], q = usa(n); vai([docCats(t, minhas(t).filter(k => k !== n))], `Categoria ${n} excluída`); };
 }
 // opção "+ Nova categoria…" dentro de qualquer menu de categoria
 dlg.addEventListener('focusin', e => { if (e.target.tagName === 'SELECT') e.target.dataset.v = e.target.value; });
@@ -529,10 +575,10 @@ for (const ev of ['input', 'change']) dlg.addEventListener(ev, e => {
 let bancos = null;
 const aj = () => C.get('importacao') || { ignorados: [], regras: {} };
 const ajustes = ({ ignorados = [], regras = {}, soltos = [] }) => { const a = aj(); return ['ajustes', 'importacao', { ...(soltos.length || a.soltos ? { soltos: [...new Set([...(a.soltos || []), ...soltos])].slice(-4000) } : {}), ignorados: [...new Set([...(a.ignorados || []), ...ignorados])].slice(-4000), regras: { ...a.regras, ...regras } }]; };
-const cdn = (n, h) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/' + n; s.integrity = h; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('para ler PDF preciso de internet; ou baixe o extrato em CSV ou Excel')); }; document.head.append(s); });
+const cdn = (n, h) => new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/' + n; s.integrity = h; s.crossOrigin = 'anonymous'; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('leitura de PDF exige internet; alternativa: baixar o extrato em CSV ou Excel')); }; document.head.append(s); });
 async function lePDF(buf, nome) {
   if (!window.pdfjsLib) { await cdn('pdf.min.js', 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e'); await cdn('pdf.worker.min.js', 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2'); }
-  let d; try { d = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'o PDF tem senha; tire a senha ou baixe em CSV' : 'não consegui abrir este PDF'); }
+  let d; try { d = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'PDF protegido por senha' : 'PDF inválido'); }
   // lê na ordem do arquivo e na ordem visual, e fica com a que fecha com o saldo
   let t = '', g = ''; const lin = []; for (let p = 1; p <= d.numPages; p++) { const its = (await (await d.getPage(p)).getTextContent()).items.filter(i => i.str.trim()); t += its.map(i => i.str).join(' ') + ' '; g += its.map(i => [Math.round(i.transform[5] / 3), i.transform[4], i.str]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(i => i[2]).join(' ') + ' '; let y = null; for (const i of [...its].sort((a, b) => b.transform[5] - a.transform[5])) { if (y === null || y - i.transform[5] > 3) { lin.push([]); y = i.transform[5]; } lin[lin.length - 1].push(i); } }
   const linhas = lin.map(l => l.sort((a, b) => a.transform[4] - b.transform[4]).map(i => i.str).join(' '));
@@ -542,11 +588,11 @@ async function leArquivo(f) {
   const buf = await f.arrayBuffer(), b = new Uint8Array(buf.slice(0, 5)), sig = String.fromCharCode(...b); let r;
   if (sig.startsWith('%PDF')) r = await lePDF(buf, f.name); else if (sig.startsWith('PK')) r = await deXLSX(buf);
   else { const t = decodifica(buf); r = /<OFX>|OFXHEADER/i.test(t) ? deOFX(t) : deLinhas(linhasCSV(t), f.name); }
-  if (!r?.its.length) throw new Error('não achei movimentações neste arquivo'); return comIds(r);
+  if (!r?.its.length) throw new Error('nenhuma movimentação encontrada'); return comIds(r);
 }
 function telaExtrato(erro, cid) {
-  abre({ t: 'arq' }, `${cab(cid ? 'Importar fatura do ' + esc(cartoes().get(cid)?.nome) : 'Importar extrato ou fatura')}<label class="solta" id="solta">${ic('sobeArq')}<b>Solte o arquivo aqui ou clique para escolher</b><span class="hint">Extrato da conta ou fatura do cartão, em CSV, Excel, OFX ou PDF. Pode escolher vários de uma vez.</span><input type="file" id="farq" multiple accept=".csv,.txt,.ofx,.xlsx,.pdf"></label><p class="est warn2" role="alert" id="farqe">${esc(erro || '')}</p><p class="hint">Antes de gravar, você confere a lista. O que já foi importado não entra de novo.</p>`);
-  const z = $('solta'), vai = async fs => { if (!fs.length) return; $('farqe').textContent = ''; z.classList.add('lendo'); const rs = [], er = []; for (const f of fs) { try { rs.push(await leArquivo(f)); } catch (e) { er.push(`${f.name}: ${e.message || 'não consegui ler'}.`); } } if (F?.t !== 'arq') return; z.classList.remove('lendo'); if (!rs.length) { $('farqe').textContent = er.join(' '); return; } if (cid) for (const o of rs) { o.cartao = true; o.cid = cid; } const c = classifica(rs); c.avisos.push(...er); revisa(c); };
+  abre({ t: 'arq' }, `${cab(cid ? 'Importar fatura do ' + esc(cartoes().get(cid)?.nome) : 'Importar extrato ou fatura')}<label class="solta" id="solta">${ic('sobeArq')}<b>Selecionar arquivos</b><span class="hint">CSV, Excel, OFX ou PDF</span><input type="file" id="farq" multiple accept=".csv,.txt,.ofx,.xlsx,.pdf"></label><p class="est warn2" role="alert" id="farqe">${esc(erro || '')}</p>`);
+  const z = $('solta'), vai = async fs => { if (!fs.length) return; $('farqe').textContent = ''; z.classList.add('lendo'); const rs = [], er = []; for (const f of fs) { try { rs.push(await leArquivo(f)); } catch (e) { er.push(`${f.name}: ${e.message || 'arquivo inválido'}.`); } } if (F?.t !== 'arq') return; z.classList.remove('lendo'); if (!rs.length) { $('farqe').textContent = er.join(' '); return; } if (cid) for (const o of rs) { o.cartao = true; o.cid = cid; } const c = classifica(rs); c.avisos.push(...er); revisa(c); };
   $('farq').onchange = e => vai([...e.target.files]); z.ondragover = e => { e.preventDefault(); z.classList.add('sobre'); }; z.ondragleave = () => z.classList.remove('sobre'); z.ondrop = e => { e.preventDefault(); z.classList.remove('sobre'); vai([...e.dataTransfer.files]); };
 }
 // compara com o que já existe: já importado, conta em aberto que casa, ou possível repetido
@@ -559,16 +605,16 @@ function classifica(rs) {
   const velhos = new Map(), soltos = new Set(aj().soltos || []); for (const [id, d] of L) if (d.rep === 'nao' && d.ext?.length === 1 && !soltos.has(d.ext[0])) velhos.set(d.ext[0], id);
   const temCartao = rs.some(r => r.cartao), pal = t => semAcento(t).toLowerCase().split(/[^a-z]+/).filter(p => p.length > 3);
   for (const r of rs) {
-    if (r.cartao && cds.get(r.cid)?.banco) { avisos.push(`O cartão ${cds.get(r.cid).nome} já vem direto do banco, então este arquivo não precisa ser importado.`); ja += r.its.length; continue; }
-    if (confere(r) === false) avisos.push(`${r.conta}: a soma não bateu com o saldo do extrato. Confira se faltou alguma linha.`);
+    if (r.cartao && cds.get(r.cid)?.banco) { avisos.push(`Cartão ${cds.get(r.cid).nome}: sincronizado com o banco, arquivo ignorado.`); ja += r.its.length; continue; }
+    if (confere(r) === false) avisos.push(`${r.conta}: soma diferente do saldo do extrato.`);
     const cd = r.cartao ? cds.get(r.cid) || (r.cid === 'novo' ? r.info : null) : null, inv = r.cartao && r.its.filter(i => i.valor > 0).length > r.its.length / 2 ? -1 : 1;
-    if (r.aprox) avisos.push(`Fatura em PDF: a leitura é aproximada. As compras somam ${brl(-r.its.reduce((s, i) => s + Math.min(0, i.valor * inv), 0))}. Compare com o total da fatura.`);
+    if (r.aprox) avisos.push(`Fatura em PDF, leitura aproximada: total ${brl(-r.its.reduce((s, i) => s + Math.min(0, i.valor * inv), 0))}.`);
     const pool = r.cartao ? det.filter(k => k.cartao && k.cartao === r.cid) : lista, ref = cd && (r.refFat || faturaDe(r.its.reduce((m, i) => i.data > m ? i.data : m, ''), cd)), tol = v => Math.max(50, v * .015);
     for (const i of r.its) {
       const vid = r.cartao && velhos.get(i.id), vd = vid && L.get(vid), velho = vd && (!vd.cartao || i.parc?.n > 1) ? vid : null; velhos.delete(i.id);
       if (vistos.has(i.id) && !velho) { ja++; continue; } vistos.add(i.id);
       const val = i.valor * inv, tipo = val > 0 ? 'entrada' : 'saida', v = Math.abs(val), s = semAcento(i.desc).toLowerCase(), x = { i, r, tipo, v, on: true, cat: categoria({ desc: i.desc, valor: r.cartao ? -1 : val }, aj().regras), rend: r.pre === 'mp' && tipo === 'entrada' && /^rendimento/.test(s) };
-      if (velho) { x.velho = velho; x.cat = vd.cat; x.nota = 'Já importada, vai para a fatura'; }
+      if (velho) { x.velho = velho; x.cat = vd.cat; x.nota = 'Mover para a fatura'; }
       linhas.push(x); const livre = k => !usados.has(k.key), dist = k => Math.abs(diasEntre(k.data, i.data)), perto = (n, fn) => pool.filter(k => (k.estorno ? 'entrada' : k.tipo) === tipo && Math.abs(k.valor) === v && livre(k) && fn(k) && dist(k) <= n).sort((a, b) => dist(a) - dist(b))[0];
       // compra parcelada
       if (velho && tipo === 'entrada') continue;
@@ -576,22 +622,22 @@ function classifica(rs) {
       if (p) {
         x.p = p; x.chave = chaveDesc(p.nome) + '|' + p.n; const mesmoIni = q => Math.abs(ymI(q) - (ymI(i.data) - (p.k - 1))) <= 1 || Math.abs(ymI(q) - ymI(i.data)) <= 1 && r.pre !== 'of', nu = id => !usados.has(id + ':' + p.k);
         const tem = [...E].find(([id, l]) => l.parc === x.chave && (l.cartao || '') === (r.cartao ? r.cid : '') && Math.abs(l.parcela - v) <= tol(v) && mesmoIni(l.inicio) && nu(id))?.[0] || pool.find(k => k.kind === 'emp' && k.parc[0] === p.k && k.parc[1] === p.n && Math.abs(k.valor - v) <= tol(v) && nu(k.id))?.id;
-        if (tem) { usados.add(tem + ':' + p.k); x.emp = tem; x.nota = `Parcela ${p.k} de ${p.n}, já em Empréstimos`; continue; }
+        if (tem) { usados.add(tem + ':' + p.k); x.emp = tem; x.nota = `Parcela ${p.k} de ${p.n}`; continue; }
         // data igual à da compra (o banco repete a data original em toda parcela) ou data da própria parcela
         const salto = ref ? ymI(ref) - ymI(faturaDe(i.data, cd)) : 0, daCompra = !i.parc && r.pre !== 'of' && r.cartao && p.k > 1 && salto > 0 && salto >= p.k - 1;
         x.inicio = daCompra ? i.data : diaEm(ymI(i.data) - (p.k - 1), +i.data.slice(8));
         const gs = grupos.get(r.conta + x.chave) || []; let gp = gs.find(q => !q.ks.has(p.k) && Math.abs(q.v - v) <= tol(v) && Math.abs(ymI(q.ini) - ymI(x.inicio)) <= 1); if (!gp) { gp = { ks: new Map(), v, ini: x.inicio }; gs.push(gp); grupos.set(r.conta + x.chave, gs); } gp.ks.set(p.k, x); x.grupo = gp;
-        x.nota = `Parcela ${p.k} de ${p.n}, total ${brl(v * p.n)}. Vai para Empréstimos`; continue;
+        x.nota = `Parcela ${p.k} de ${p.n} · total ${brl(v * p.n)}`; continue;
       }
       if (velho) continue;
       const casa = perto(10, k => r.cartao ? k.kind === 'lanc' && k.rep !== 'nao' : !k.pago && (k.kind !== 'emp' || k.k === (E.get(k.id).pagas || 0) + 1)), rep = !casa && perto(3, k => r.cartao ? k.kind === 'lanc' : k.pago);
       // contas mensais mudam um pouco de valor (salário com desconto, luz): casa também por valor parecido
       const quase = !casa && !rep && (!r.cartao && /fatura|cartao de credito/.test(s) && lista.filter(k => k.kind === 'fat' && !k.pago && livre(k) && dist(k) <= 12).sort((a, b) => dist(a) - dist(b))[0] || pool.filter(k => k.kind === 'lanc' && k.rep === 'mes' && (r.cartao || !k.pago) && k.tipo === tipo && livre(k) && dist(k) <= 7 && (k.cat === 'Salário' && Math.abs(k.valor - v) <= k.valor * .15 || Math.abs(k.valor - v) <= k.valor * .35 && (!['Outros', 'Mercado', 'Transporte', 'Lazer', 'Compras'].includes(k.cat) && k.cat === x.cat && pal(k.desc).some(q => pal(i.desc).includes(q)) || pal(k.desc).some(q => q.length > 4 && pal(i.desc).includes(q))))).sort((a, b) => Math.abs(a.valor - v) - Math.abs(b.valor - v))[0]);
-      if (casa || quase) { x.casa = casa || quase; usados.add(x.casa.key); x.nota = x.casa.kind === 'fat' ? `Pagamento da ${x.casa.desc} de ${mesC(x.casa.slot)}${v < x.casa.falta - 100 ? `, falta ${brl(x.casa.falta - v)}` : ''}` : `${r.cartao ? 'Já previsto' : `Marca como ${tipo === 'entrada' ? 'recebido' : 'pago'}`}: ${x.casa.desc}${quase && quase.valor !== v ? `, que estava ${brl(quase.valor)}` : ''}`; }
-      else if (rep) { usados.add(rep.key); x.on = false; x.nota = `Parece repetido: ${rep.desc}, ${dataBR(rep.data).slice(0, 5)}`; }
-      else if (r.cartao && tipo === 'entrada' && !/estorno|reembolso|devolu|cancel|credito de|desconto/.test(s) || (temCartao || cds.size) && !r.cartao && /fatura|cartao de credito/.test(s)) { x.on = false; x.nota = 'Pagamento de fatura: as compras do cartão já entram'; }
-      else if (/dinheiro (reservado|retirado)|reserva(do)? por|cofrinho/.test(s)) { x.on = false; x.nota = 'Dinheiro guardado na própria conta'; }
-      if (r.cartao && tipo === 'entrada' && x.on) x.nota ||= 'Estorno: diminui a fatura';
+      if (casa || quase) { x.casa = casa || quase; usados.add(x.casa.key); x.nota = x.casa.kind === 'fat' ? `Pagamento da ${x.casa.desc} de ${mesC(x.casa.slot)}${v < x.casa.falta - 100 ? `; restam ${brl(x.casa.falta - v)}` : ''}` : `${r.cartao ? 'Já previsto' : (tipo === 'entrada' ? 'Recebimento' : 'Pagamento')}: ${x.casa.desc}${quase && quase.valor !== v ? ` · previsto ${brl(quase.valor)}` : ''}`; }
+      else if (rep) { usados.add(rep.key); x.on = false; x.nota = `Possível repetição: ${rep.desc}, ${dataBR(rep.data).slice(0, 5)}`; }
+      else if (r.cartao && tipo === 'entrada' && !/estorno|reembolso|devolu|cancel|credito de|desconto/.test(s) || (temCartao || cds.size) && !r.cartao && /fatura|cartao de credito/.test(s)) { x.on = false; x.nota = 'Pagamento de fatura'; }
+      else if (/dinheiro (reservado|retirado)|reserva(do)? por|cofrinho/.test(s)) { x.on = false; x.nota = 'Reserva na própria conta'; }
+      if (r.cartao && tipo === 'entrada' && x.on) x.nota ||= 'Estorno';
     }
   }
   linhas.sort((a, b) => a.i.data < b.i.data ? 1 : a.i.data > b.i.data ? -1 : 0);
@@ -600,14 +646,14 @@ function classifica(rs) {
 function revisa(c) {
   const ls = () => c.juntar ? c.linhas.filter(x => !x.rend) : c.linhas, rd = c.linhas.filter(x => x.rend);
   const opts = opCat; c.lista = () => lista(); c.origem = (k, id) => { const o = c.rs[k]; o.cartao = id !== 'conta'; o.cid = o.cartao ? id : undefined; if (!o.cartao) delete o.cid; const n = classifica(c.rs); n.avisos.push(...c.avisos.filter(a => a.includes(': ') && !n.avisos.includes(a) && /\.(csv|pdf|ofx|xlsx|txt): /i.test(a))); revisa(n); };
-  const orig = c.linhas.length ? c.rs.map((o, k) => !c.linhas.some(x => x.r === o) ? '' : `<label class="orig"><span>${c.rs.length > 1 ? esc(o.conta || 'Arquivo') + ': é de onde?' : 'De onde são estas movimentações?'}</span><select class="fld" id="or${k}" data-r="${k}" data-v="${esc(o.cartao ? o.cid : 'conta')}">${o.cartao && !o.cid ? '<option value="">Escolha o cartão…</option>' : ''}<option value="conta" ${o.cartao ? '' : 'selected'}>Conta (Pix, débito, saldo)</option>${o.info?.vence && o.info?.fecha ? `<option value="novo" ${o.cid === 'novo' ? 'selected' : ''}>Cartão novo: ${esc(o.info.nome || o.conta)}, vence dia ${o.info.vence}</option>` : ''}${[...cartoes()].map(([id, x]) => `<option value="${esc(id)}" ${o.cid === id ? 'selected' : ''}>Cartão ${esc(x.nome)}</option>`).join('')}<option value="__novoc">+ Novo cartão…</option></select></label>`).join('') : '';
-  abre({ t: 'imp', c }, `${cab(c.linhas.length ? 'Confira antes de importar' : 'Nada novo neste extrato')}
-<p class="sub">${esc(c.contas.join(', '))}${c.ok ? ' · a soma bateu com o saldo do extrato' : ''}${c.ja ? ` · ${c.ja} já importad${c.ja > 1 ? 'as' : 'a'} antes` : ''}</p>${c.avisos.map(a => `<p class="warn" style="margin:0">${esc(a)}</p>`).join('')}
+  const orig = c.linhas.length ? c.rs.map((o, k) => !c.linhas.some(x => x.r === o) ? '' : `<label class="orig"><span>${c.rs.length > 1 ? 'Origem: ' + esc(o.conta || 'Arquivo') : 'Origem'}</span><select class="fld" id="or${k}" data-r="${k}" data-v="${esc(o.cartao ? o.cid : 'conta')}">${o.cartao && !o.cid ? '<option value="">Escolha o cartão…</option>' : ''}<option value="conta" ${o.cartao ? '' : 'selected'}>Conta (Pix, débito, saldo)</option>${o.info?.vence && o.info?.fecha ? `<option value="novo" ${o.cid === 'novo' ? 'selected' : ''}>Cartão novo: ${esc(o.info.nome || o.conta)}, vence dia ${o.info.vence}</option>` : ''}${[...cartoes()].map(([id, x]) => `<option value="${esc(id)}" ${o.cid === id ? 'selected' : ''}>Cartão ${esc(x.nome)}</option>`).join('')}<option value="__novoc">+ Novo cartão…</option></select></label>`).join('') : '';
+  abre({ t: 'imp', c }, `${cab(c.linhas.length ? 'Revisar importação' : 'Nenhuma movimentação nova')}
+<p class="sub">${esc(c.contas.join(', '))}${c.ok ? ' · saldo conferido' : ''}${c.ja ? ` · ${c.ja} já importad${c.ja > 1 ? 'as' : 'a'}` : ''}</p>${c.avisos.map(a => `<p class="warn" style="margin:0">${esc(a)}</p>`).join('')}
 ${orig}${rd.length > 1 ? `<label class="junta"><input type="checkbox" id="junta" ${c.juntar ? 'checked' : ''}><span>Juntar ${rd.length} rendimentos em um lançamento por mês <b>+ ${brl(rd.reduce((a, x) => a + x.v, 0))}</b></span></label>` : ''}
 ${c.linhas.length ? '<div class="imps" id="imps"></div>' : ''}<div class="ft">${c.linhas.length ? '<button type="button" class="btn" data-a="fecha">Cancelar</button><button class="btn p" id="impb"></button>' : '<button type="button" class="btn p" data-a="fecha">Fechar</button>'}</div>`);
   dlg.classList.add('larga'); if (!c.linhas.length) return; if (rd.length < 2) c.juntar = false;
-  const lista = () => { $('imps').innerHTML = ls().map(x => { const n = c.linhas.indexOf(x); return `<div class="imp ${x.on ? '' : 'off'}"><input type="checkbox" id="ck${n}" ${x.on ? 'checked' : ''} aria-label="Importar ${esc(x.i.desc)}"><label for="ck${n}"><b>${esc(x.i.desc)}</b><small>${dataBR(x.i.data).slice(0, 5)}${c.contas.length > 1 ? ' · ' + esc(x.i.conta) : ''}${x.nota ? ` · <em>${esc(x.nota)}</em>` : ''}</small></label>${x.casa || x.emp ? `<select id="cs${n}" aria-label="O que é esta movimentação"><option>É: ${esc(x.casa?.desc || E.get(x.emp)?.nome)}</option><option value="nao">É outra coisa</option></select>` : `<select id="ct${n}" aria-label="Categoria">${opts(x.r.cartao ? 'saida' : x.tipo, x.cat)}${x.grupo ? '<option value="__avista">Não é parcelado</option>' : ''}</select>`}<span class="vl ${x.tipo === 'entrada' ? 'in' : ''}">${x.tipo === 'entrada' ? '+ ' : ''}${brl(x.v)}</span></div>`; }).join(''); };
-  const bt = () => { const n = c.linhas.filter(x => x.on).length, sem = c.rs.some(o => o.cartao && !o.cid && c.linhas.some(x => x.r === o)); $('impb').disabled = !n || sem; $('impb').textContent = sem ? 'Escolha o cartão lá em cima' : n && c.linhas.every(x => x.velho) ? `Levar ${n} compra${n > 1 ? 's' : ''} para o cartão` : n ? `Importar ${n} movimentaç${n > 1 ? 'ões' : 'ão'}` : 'Nada marcado'; };
+  const lista = () => { $('imps').innerHTML = ls().map(x => { const n = c.linhas.indexOf(x); return `<div class="imp ${x.on ? '' : 'off'}"><input type="checkbox" id="ck${n}" ${x.on ? 'checked' : ''} aria-label="Importar ${esc(x.i.desc)}"><label for="ck${n}"><b>${esc(x.i.desc)}</b><small>${dataBR(x.i.data).slice(0, 5)}${c.contas.length > 1 ? ' · ' + esc(x.i.conta) : ''}${x.nota ? ` · <em>${esc(x.nota)}</em>` : ''}</small></label>${x.casa || x.emp ? `<select id="cs${n}" aria-label="O que é esta movimentação"><option>${esc(x.casa?.desc || E.get(x.emp)?.nome)}</option><option value="nao">Lançamento separado</option></select>` : `<select id="ct${n}" aria-label="Categoria">${opts(x.r.cartao ? 'saida' : x.tipo, x.cat)}${x.grupo ? '<option value="__avista">À vista</option>' : ''}</select>`}<span class="vl ${x.tipo === 'entrada' ? 'in' : ''}">${x.tipo === 'entrada' ? '+ ' : ''}${brl(x.v)}</span></div>`; }).join(''); };
+  const bt = () => { const n = c.linhas.filter(x => x.on).length, sem = c.rs.some(o => o.cartao && !o.cid && c.linhas.some(x => x.r === o)); $('impb').disabled = !n || sem; $('impb').textContent = sem ? 'Selecione o cartão' : n && c.linhas.every(x => x.velho) ? `Mover ${n} compra${n > 1 ? 's' : ''} para o cartão` : n ? `Importar ${n} movimentaç${n > 1 ? 'ões' : 'ão'}` : 'Nenhuma seleção'; };
   lista(); bt();
   dlg.querySelector('form').onchange = e => { const t = e.target, n = +t.id.slice(2); if (t.id.startsWith('or')) return void (t.value !== '' && c.origem(n, t.value)); if (t.value === '__avista') { const x = c.linhas[n], y = $('imps').scrollTop; x.grupo.ks.delete(x.p.k); x.grupo = null; x.nota = ''; lista(); $('imps').scrollTop = y; return; } if (t.id === 'junta') { c.juntar = t.checked; lista(); } else if (t.id.startsWith('ck')) { c.linhas[n].on = t.checked; t.closest('.imp').classList.toggle('off', !t.checked); } else if (t.id.startsWith('cs')) { if (t.value === 'nao') { const x = c.linhas[n], y = $('imps').scrollTop; x.casa = x.emp = null; x.nota = ''; lista(); $('imps').scrollTop = y; $('ct' + n)?.focus({ preventScroll: true }); } } else if (t.id.startsWith('ct')) { const x = c.linhas[n], k = chaveDesc(x.i.desc); x.cat = t.value; x.mudou = true; if (k) for (const y of c.linhas) if (y !== x && !y.mudou && y.tipo === x.tipo && chaveDesc(y.i.desc) === k) y.cat = t.value; const s = $('imps').scrollTop; lista(); $('imps').scrollTop = s; $(t.id)?.focus({ preventScroll: true }); } bt(); };
 }
@@ -684,7 +730,7 @@ function acerta(rs) {
     if (pg.length !== (cd.pagos || []).length || J(pg) !== J(cd.pagos || [])) poe('ajustes', idC(cid), { ...pega('ajustes', idC(cid)), pagos: pg });
   }
   for (const par of acheInt()) for (const id of par) poe('lancamentos', id, { ...L.get(id), interna: true });
-  const mudou = [...ch.values()].filter(([co, id, d]) => J(col(co).get(id) || null) !== J(d)); if (mudou.length) muda(mudou, 'Gestor acertado com os dados do banco');
+  const mudou = [...ch.values()].filter(([co, id, d]) => J(col(co).get(id) || null) !== J(d)); if (mudou.length) muda(mudou, 'Dados do banco atualizados');
 }
 let doBanco = null, semCartao = [], pedeSync = false;
 // arquivo deixado pelo "Sincronizar Bancos.bat": cada cartão vira um espelho do banco. Nada é somado ao que já existia, tudo é trocado.
@@ -733,33 +779,35 @@ const A = {
   },
   del(v) {
     const i = acha(v); if (i.rep === 'nao') { const x = L.get(i.id).ext; muda([['lancamentos', i.id, null], ...(x ? [ajustes({ ignorados: x })] : [])], 'Lançamento excluído'); return; }
-    abre({ t: 'del', key: v }, `${cab('Excluir ' + esc(i.desc))}<p class="sub">Este lançamento se repete. O que você quer excluir?</p><button type="button" class="btn" data-a="delso" data-v="${esc(v)}">Só ${mes(i.ym)}</button><button type="button" class="btn d" data-a="delprox" data-v="${esc(v)}">${mes(i.ym)} e os próximos</button>`);
+    abre({ t: 'del', key: v }, `${cab('Excluir ' + esc(i.desc))}<button type="button" class="btn" data-a="delso" data-v="${esc(v)}">Só ${mes(i.ym)}</button><button type="button" class="btn d" data-a="delprox" data-v="${esc(v)}">${mes(i.ym)} e os próximos</button>`);
   },
   delso(v) { const i = acha(v), d = L.get(i.id), m = d.m || {}; if (muda([['lancamentos', i.id, { ...d, m: { ...m, [i.slot]: { skip: true, ...marca(m[i.slot]) } } }]], 'Excluído de ' + mes(i.ym))) fecha(); },
   delprox(v) { const i = acha(v), d = L.get(i.id); if (muda([['lancamentos', i.id, i.k === 1 ? null : corta(d, i.slot, i.k)]], 'Excluído deste mês em diante')) fecha(); },
-  veremp(v) { S.loan = v; ir('emprestimos'); }, novoemp() { formEmp({}); }, editemp(v) { formEmp({ id: v }); }, extra(v) { formExtra({ id: v }); },
+  selparc(v) { antesP.clear(); S.pc = narrow.matches && S.pc === v ? '-' : v; S.pq = S.pd = 0; render(); }, pfiltro(v) { S.pf = v; S.pc = null; S.pq = S.pd = 0; render(); },
+  catparc(v) { const p = parcelados().find(x => x.key === v); if (p) catCompra(p.nome, p.cat, p.chaves); },
+  veremp(v) { const l = E.get(v); if (l && ehParc(l)) { S.pc = v; S.pf = 'todos'; ir('parcelados'); } else { S.loan = v; ir('emprestimos'); } }, novoemp() { formEmp({}); }, editemp(v) { formEmp({ id: v }); }, extra(v) { formExtra({ id: v }); },
   selemp(v) { antesP.clear(); S.loan = narrow.matches && S.loan === v ? '-' : v; S.extra = 0; render(); },
-  parcela(v, b) { const l = E.get(v), a = amortizar(l), q = b.getBoundingClientRect(); a.faltam === 1 ? festa(innerWidth / 2, innerHeight / 2, 90) : festa(q.left + q.width / 2, q.top); S.loan = v; muda([['emprestimos', v, { ...l, pagas: a.pagas + 1 }]], `Parcela ${a.pagas + 1} de ${a.total} paga`); },
-  delemp(v) { muda([['emprestimos', v, null]], 'Empréstimo excluído'); },
+  parcela(v, b) { const l = E.get(v), a = amortizar(l), q = b.getBoundingClientRect(); a.faltam === 1 ? festa(innerWidth / 2, innerHeight / 2, 90) : festa(q.left + q.width / 2, q.top); if (ehParc(l)) S.pc = v; else S.loan = v; muda([['emprestimos', v, { ...l, pagas: a.pagas + 1 }]], `Parcela ${a.pagas + 1} de ${a.total} paga`); },
+  delemp(v) { muda([['emprestimos', v, null]], ehParc(E.get(v)) ? 'Compra excluída' : 'Empréstimo excluído'); },
   delextra(v, b) { const l = E.get(v); muda([['emprestimos', v, { ...l, extras: l.extras.filter(e => e.id !== b.dataset.e) }]], 'Pagamento extra excluído'); },
-  interna(v) { const i = acha(v), d = L.get(i.id); S.sel = null; muda([['lancamentos', i.id, { ...d, interna: !d.interna }]], d.interna ? 'Voltou a contar nos totais' : 'Marcado como transferência entre suas contas'); },
+  interna(v) { const i = acha(v), d = L.get(i.id); S.sel = null; muda([['lancamentos', i.id, { ...d, interna: !d.interna }]], d.interna ? 'Incluído nos totais' : 'Transferência entre contas'); },
   conferir(v) { telaConfere(v, S.fat); },
   ligacard() { const q = semCartao[0]; if (q) telaCartao(null, id => { const c = cartoes().get(id); grava('ajustes', idC(id), { ...c, contas: [q.conta] }); S.card = id; S.fat = null; ligaCartoes(); ir('cartoes'); }, q); },
   novocard() { telaCartao(null, id => { S.card = id; S.fat = null; ir('cartoes'); }); }, editcard(v) { telaCartao(v, () => { if (ultimo) ligaCartoes(); else render(); }); },
   pagoparte(v) { telaParte(v, S.fat); }, delpg(v, b) { const c = cartoes().get(v); muda([['ajustes', idC(v), { ...c, pagos: c.pagos.filter(p => p.id !== b.dataset.e) }]], 'Pagamento excluído'); },
-  delcard(v) { const c = cartoes().get(v); S.card = null; muda([['ajustes', idC(v), null]], `Cartão ${c.nome} excluído${c.banco ? '' : '. As compras voltaram para Lançamentos'}`); },
+  delcard(v) { const c = cartoes().get(v); S.card = null; muda([['ajustes', idC(v), null]], `Cartão ${c.nome} excluído`); },
   selcard(v) { anima = 'vai'; S.card = v; S.fat = null; antesP.clear(); render(); }, fatura(v) { anima = !S.fat || v > S.fat ? 'vai' : 'vem'; S.fat = v; render(); }, cfiltro(v) { S.cf = v; render(); },
   pagafat(v, b) { const f = S.fat, i = itens(hz()).find(x => x.key === v + '|f' + f), pg = !!i?.pago; if (!i) return; if (!pg) { const q = b.getBoundingClientRect(); festa(q.left + q.width / 2, q.top, 30); } muda(pagaFat(v, f, !pg), `Fatura de ${mesC(f)}: ${pg ? 'em aberto' : 'paga'}`); },
   verfat(v) { const [id, f] = v.split('|f'); S.card = id; S.fat = f; ir('cartoes'); }, vercard(v) { S.card = v; S.fat = null; ir('cartoes'); }, compra() { formLanc({ cartao: S.card }); },
-  abrec(v) { const i = acha(v); if (i.kind === 'compra') telaCompra(v); else if (i.kind === 'lanc') formLanc({ key: v }); else { S.loan = i.id; ir('emprestimos'); } },
+  abrec(v) { const i = acha(v); if (i.kind === 'compra') telaCompra(v); else if (i.kind === 'lanc') formLanc({ key: v }); else A.veremp(i.id); },
   range(v) { anima = 'sobe'; S.range = v; render(); }, ano(v) { anima = 'sobe'; S.ano += +v; render(); }, fecha, descarta, cats() { telaCats(S.f === 'entradas' ? 'entrada' : 'saida'); }, extrato(v) { telaExtrato('', v); }, bancos() { if (bancos) revisa(classifica(bancos.rs)); }, bancosdepois() { bancos = null; nota(); },
   demo() { real = [L, E]; realC = C; C = new Map(); demo = true; anima = 'sobe'; [L, E, C] = exemplo(); cache = null; S.ym = ymHoje(); S.sel = S.loan = S.card = S.fat = null; render(); },
   sairdemo() { demo = false; [L, E] = real; C = realC; cache = null; S.sel = S.loan = S.card = S.fat = null; render(); },
 };
 function foco(f) { setTimeout(movimento); const k = document.activeElement?.dataset?.k, sc = main.querySelector('.list')?.scrollTop; f(); if (sc) main.querySelector('.list') && (main.querySelector('.list').scrollTop = sc); if (k) main.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v, b); });
-main.addEventListener('input', e => { if (e.target.id === 'fq') { S.q = e.target.value; painel(); } if (e.target.id === 'sx') { S.extra = +e.target.value; simula(); } });
-main.addEventListener('change', e => { if (e.target.id === 'fcat') { S.cat = e.target.value; painel(); } if (e.target.id === 'ford') { S.ord = e.target.value; painel(); } });
+main.addEventListener('input', e => { if (e.target.id === 'fq') { S.q = e.target.value; painel(); } if (e.target.id === 'sx') { S.extra = +e.target.value; simula(); } if (e.target.id === 'pxq') { S.pq = +e.target.value; simAnt(); } if (e.target.id === 'pxd' || e.target.id === 'pvl') { const c = cents(e.target.value); e.target.value = c ? brl(c) : ''; if (e.target.id === 'pxd') { S.pd = c; simAnt(); } else { S.pv = c; simMes(); } } });
+main.addEventListener('change', e => { if (e.target.id === 'fcat') { S.cat = e.target.value; painel(); } if (e.target.id === 'ford') { S.ord = e.target.value; painel(); } if (e.target.id === 'pord') { S.po = e.target.value; render(); } });
 new MutationObserver(simula).observe(main, { childList: true });
 const rota = () => { const h = location.hash.slice(1), t = TABS.some(x => x[0] === h) ? h : 'lancamentos'; if (t !== S.tab) { scrollTo(0, 0); anima = 'sobe'; } S.tab = t; render(); };
 addEventListener('hashchange', rota);
@@ -768,7 +816,7 @@ $('csv').innerHTML = ic('baixa');
 $('csv').onclick = async () => {
   const q = s => '"' + String(s).replace(/"/g, '""') + '"', fim = ymI(ymHoje()) + 12;
   const t = [['Data', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Situação', 'Parcela'], ...itensDet(fim).filter(i => ymI(i.ym) <= fim).map(i => [dataBR(i.data), isE(i) ? 'Entrada' : 'Saída', i.desc, i.cat, (i.valor / 100).toFixed(2).replace('.', ','), sit(i), i.parc ? `${i.parc[0]} de ${i.parc[1]}` : ''])].map(l => l.map(q).join(';')).join('\r\n');
-  try { await dl.save({ filename: 'lancamentos.csv', data: '\ufeff' + t }); } catch (e) { if (e?.code !== 'declined') avisa('Não consegui baixar o arquivo agora.'); }
+  try { await dl.save({ filename: 'lancamentos.csv', data: '\ufeff' + t }); } catch (e) { if (e?.code !== 'declined') avisa('Falha ao baixar o arquivo.'); }
 };
 
 function exemplo() {
@@ -787,11 +835,11 @@ function exemplo() {
 /* ---------- início ---------- */
 async function liga() {
   const c = window.claude, off = m => { fail = m; render(); };
-  if (!c?.use) return off('Os dados não ficam salvos nesta visualização.');
+  if (!c?.use) return off('Visualização sem gravação de dados.');
   c.use('downloads').then(d => { dl = d; if (d) render(); }).catch(() => {});
-  const t = setTimeout(() => { if (!live && !fail) { fail = 'Não consegui alcançar seus dados ainda. Continuo tentando.'; render(); } }, 10000);
+  const t = setTimeout(() => { if (!live && !fail) { fail = 'Dados indisponíveis. Nova tentativa em andamento.'; render(); } }, 10000);
   db = await c.use('db').catch(() => null);
-  if (!db) { clearTimeout(t); return off('Entre na sua conta para salvar seus lançamentos.'); }
+  if (!db) { clearTimeout(t); return off('Acesso à conta necessário para salvar.'); }
   const pronto = {};
   for (const n of ['ajustes', 'lancamentos', 'emprestimos']) db.collection(n).limit(1000).onSnapshot(s => {
     const m = new Map(s.docs.map(d => [d.id, d.data()]).filter(([, d]) => d && (n === 'ajustes' || (n === 'lancamentos' ? d.data && d.rep : d.inicio && d.parcela))));
@@ -802,7 +850,7 @@ async function liga() {
     if (!s.metadata.fromCache) pronto[n] = 1; const virou = !live && pronto.lancamentos && pronto.emprestimos; if (virou) { live = true; fail = ''; clearTimeout(t); }
     if (!igual || virou) { cache = demo ? cache : null; if (!demo) render(); else status(); }
     if (virou && L.size && acheInt().length) setTimeout(() => acerta(doBanco || []), 400);
-  }, () => { live = false; clearTimeout(t); off('Perdi a conexão com seus dados. Recarregue a página para continuar.'); });
+  }, () => { live = false; clearTimeout(t); off('Conexão com os dados perdida. Recarregue a página.'); });
 }
 const h = window.claude?.hot;
 h?.snapshot?.(() => ({ S: { ...S }, demo, F: F && FORMS[F.t] && !F.res ? { ...F.f0, vals: [...dlg.querySelectorAll('input,select')].filter(e => e.id).map(e => [e.id, e.type === 'radio' ? e.checked : e.value]) } : null }));

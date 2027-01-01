@@ -50,3 +50,10 @@ let b=mk('2026-12-30',60000,T,[pgA]);b.conf={fat:'2027-01',valor:41234};x=ver(b)
 x=ver(mk('2026-12-30',undefined,T,[pgA]));A.equal(x.e.valor,40000);
 // antes do limite de 5 anos as parcelas longas também saem da fatura atual
 console.log('espelho ok')}
+{ // compras parceladas (valores inventados)
+const cd={nome:'X',fecha:8,vence:13},p=(id,data,valor,k,n,o={})=>({id,data,desc:o.desc||'LOJA A',valor:-valor,k,n,...o});
+const its=[p('a1','2026-12-20',10000,1,3),p('a2','2027-02-04',10000,2,3,{fut:1}),p('a3','2027-03-04',10002,3,3,{fut:1}),p('b1','2026-12-20',10000,1,3),p('b2','2027-02-04',10000,2,3,{fut:1}),p('b3','2027-03-04',10000,3,3,{fut:1}),p('c4','2027-01-04',5000,4,5,{fut:1,desc:'MOVEIS IMPORT'}),p('c5','2027-02-04',5000,5,5,{fut:1,desc:'Moveis*IMP'}),p('d2','2026-12-04',7000,2,2,{desc:'FIM'})];
+const a={conta:'X (cartao)',tipo:'CREDIT',grupo:1,atualizado:'2026-12-30T10:00',usado:70002,itens:its},c1={...cd,banco:c.montaBanco({contas:[a]},a)},l=c.parcelasDoBanco('x',c1),s=q=>q.rest.reduce((t,x)=>t+x.valor,0);
+A.equal(l.length,4);A.equal(l.reduce((t,q)=>t+s(q),0),70002);const m=l.find(q=>q.n===5);A.equal(m.rest.length,2);A.equal(m.inicio,'2026-10');A.equal(m.fim,'2027-02');A.equal(m.total,25000);A.equal(l.find(q=>q.n===2).rest.length,0);
+const q=l.filter(x=>x.n===3)[0];let z=c.antecipa(q,0);A.equal(z.pagar,0);A.equal(z.meses,0);A.equal(z.saldo,s(q));z=c.antecipa(q,1,500);A.equal(z.pagar,q.rest[2].valor-500);A.equal(z.economia,500);A.equal(z.meses,1);A.equal(z.fim,'2027-02');z=c.antecipa(q,3);A.equal(z.saldo,0);A.equal(z.meses,3);A.equal(z.fim,null);A.equal(z.pagar,s(q));
+let k=c.quitaCom(l,12000);A.equal(k.quita.length,1);A.equal(k.quita[0],m);A.equal(k.sobra,2000);A.equal(k.mensal,5000);k=c.quitaCom(l,70002);A.equal(k.quita.length,3);A.equal(k.sobra,0);A.equal(c.quitaCom(l,100).quita.length,0);console.log('parcelados ok')}

@@ -170,6 +170,34 @@ function comFaturas(itens, cartoes, hoje = '9999') {
   const ord = (a, b) => a.data < b.data ? -1 : a.data > b.data ? 1 : String(a.desc).localeCompare(String(b.desc));
   return { lista: lista.sort(ord), det: det.sort(ord), internas: internas.sort(ord) };
 }
+// ---------- compras parceladas ----------
+// Junta as parcelas de cada compra do cartão ligado ao banco: mesmo total de parcelas, mesmo início, valor e nome parecidos.
+function parcelasDoBanco(id, c) {
+  const e = espelho(c, c.banco), ps = [], cs = [], nome = s => semAc(s).replace(/[^a-z]/g, '');
+  for (const [f, its] of e.g) for (const i of its) if (i.k && i.valor > 0) ps.push({ ...i, f, base: ymI(f) - i.k, nm: nome(i.desc) });
+  const igual = (a, b) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; };
+  for (const p of ps.sort((a, b) => a.f < b.f ? -1 : a.f > b.f ? 1 : a.k - b.k || (a.id < b.id ? -1 : 1))) {
+    const perto = q => { const n = igual(q.nm, p.nm), min = Math.min(q.nm.length, p.nm.length); return n >= Math.min(6, min) ? 2 : n >= 2 ? 1 : 0; };
+    const q = cs.filter(q => q.n === p.n && !q.its.has(p.k) && Math.abs(q.v - p.valor) <= Math.max(50, p.valor * .015) && (q.base === p.base || Math.abs(q.base - p.base) === 1 && perto(q) === 2)).sort((a, b) => (b.base === p.base) - (a.base === p.base) || perto(b) - perto(a) || Math.abs(a.v - p.valor) - Math.abs(b.v - p.valor))[0];
+    if (q) { q.its.set(p.k, p); if (p.desc.length > q.nome.length) q.nome = p.desc; } else cs.push({ n: p.n, v: p.valor, base: p.base, nm: p.nm, nome: p.desc, cat: p.cat, its: new Map([[p.k, p]]) });
+  }
+  const pago = f => f < e.ant || f === e.ant && !e.fechada || f === e.at && e.valor <= 0;
+  return cs.map(q => {
+    const l = [...q.its.values()].sort((a, b) => a.k - b.k), rest = l.filter(p => !pago(p.f)).map(p => ({ k: p.k, ym: p.f, valor: p.valor })), v = (rest[0] || l[l.length - 1]).valor, k0 = l[0], ini = iYm(ymI(k0.f) - k0.k + 1);
+    return { nome: q.nome, cat: q.cat || 'Outros', cartao: id, n: q.n, parcela: v, inicio: ini, fim: l[l.length - 1].f, rest, total: l.reduce((s, p) => s + p.valor, 0) + v * (q.n - l.length), chaves: [...new Set(l.map(p => p.desc))], banco: true };
+  });
+}
+// Antecipar paga primeiro as últimas parcelas: o prazo encurta e o valor de cada mês continua igual até acabar.
+function antecipa(p, q, desconto = 0) {
+  const r = p.rest.slice(0, Math.max(0, p.rest.length - q)), fora = p.rest.slice(p.rest.length - Math.min(q, p.rest.length)), s = l => l.reduce((a, x) => a + x.valor, 0), bruto = q ? s(fora) : 0, d = Math.min(Math.max(0, desconto), bruto);
+  return { pagar: bruto - d, economia: q ? d : 0, rest: r, saldo: s(r), fim: r.length ? r[r.length - 1].ym : null, meses: p.rest.length && q ? ymI(p.rest[p.rest.length - 1].ym) - (r.length ? ymI(r[r.length - 1].ym) : ymI(p.rest[0].ym) - 1) : 0 };
+}
+// Com um valor na mão, quita as compras que mais aliviam o mês para cada real pago.
+function quitaCom(ps, valor) {
+  const s = p => p.rest.reduce((a, x) => a + x.valor, 0), ok = []; let sobra = valor;
+  for (const p of ps.filter(p => p.rest.length).sort((a, b) => b.parcela / s(b) - a.parcela / s(a) || s(a) - s(b))) if (s(p) <= sobra) { sobra -= s(p); ok.push(p); }
+  return { quita: ok, sobra, usado: valor - sobra, mensal: ok.reduce((a, p) => a + p.parcela, 0) };
+}
 // Pares "saiu de uma conta, entrou em outra": mesmo valor, até 2 dias de diferença, contas diferentes.
 // Se o texto não fala em transferência dos dois lados, não arrisca.
 function paresInternos(ls) {
@@ -181,4 +209,4 @@ function paresInternos(ls) {
   }
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { montaBanco, espelho, paresInternos, faturaDe, fechamento, comFaturas, ymI, iYm, diaEm, diasEntre, tempo, amortizar, parcelaDe, taxaDe, gerar };
+if (typeof module !== 'undefined') module.exports = { parcelasDoBanco, antecipa, quitaCom, montaBanco, espelho, paresInternos, faturaDe, fechamento, comFaturas, ymI, iYm, diaEm, diasEntre, tempo, amortizar, parcelaDe, taxaDe, gerar };

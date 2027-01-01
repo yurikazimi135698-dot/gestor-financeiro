@@ -151,7 +151,7 @@ try {
     [IO.File]::WriteAllText($tmp, $txt, (New-Object Text.UTF8Encoding($false)))
     Move-Item -Path $tmp -Destination (Join-Path $dir 'bancos.json') -Force
     Write-Host ''
-    Write-Host "Pronto! $total movimentacoes lidas. Abra o Gestor: os cartoes se acertam sozinhos." -ForegroundColor Green
+    Write-Host "Pronto! $total movimentacoes lidas." -ForegroundColor Green
     if ($falhas) { Write-Host 'Os bancos que falharam ficaram de fora desta vez.' -ForegroundColor Yellow }
 }
 catch {

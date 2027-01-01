@@ -95,7 +95,7 @@ function parcelaNo(desc, cartao, data = '') {
 }
 // Excel sem biblioteca: abre o zip e lê a primeira planilha com movimentos
 async function deXLSX(buf) {
-  const dv = new DataView(buf), u8 = new Uint8Array(buf); let e = buf.byteLength - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('não consegui abrir esta planilha');
+  const dv = new DataView(buf), u8 = new Uint8Array(buf); let e = buf.byteLength - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('planilha inválida');
   const arq = {}; let p = dv.getUint32(e + 16, true);
   for (let n = dv.getUint16(e + 10, true); n--;) { const nl = dv.getUint16(p + 28, true), nome = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl)); arq[nome] = [dv.getUint16(p + 10, true), dv.getUint32(p + 20, true), dv.getUint32(p + 42, true)]; p += 46 + nl + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true); }
   const le = async n => { const a = arq[n]; if (!a) return null; const o = a[2] + 30 + dv.getUint16(a[2] + 26, true) + dv.getUint16(a[2] + 28, true), c = u8.slice(o, o + a[1]); const txt = a[0] === 0 ? new TextDecoder().decode(c) : await new Response(new Blob([c]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text(); return new DOMParser().parseFromString(txt, 'application/xml'); };
