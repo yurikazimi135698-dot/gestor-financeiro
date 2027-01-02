@@ -66,7 +66,7 @@ function status() {
   s.className = 'sync ' + c; if (s.textContent !== m) s.textContent = m; estado();
 }
 function nota() {
-  const nt = !demo && live && semCartao.length ? `<span class="sp">Cartão <b>${esc(semCartao[0].info.nome)}</b>: fechamento e vencimento pendentes</span><button class="btn p" data-a="ligacard">Completar cartão</button>` : !demo && live && pedeSync ? `<span class="sp">Sincronização pendente: <b>Sincronizar Bancos.bat</b></span>` : bancos && !demo ? `<span class="sp">${[bancos.novos && `<b>${bancos.novos}</b> ${bancos.novos > 1 ? 'movimentações novas' : 'movimentação nova'}`, bancos.velhos && `<b>${bancos.velhos}</b> compra${bancos.velhos > 1 ? 's' : ''} de cartão para revisar`].filter(Boolean).join(' · ')}</span><button class="btn p" data-a="bancos">Revisar</button><button class="btn" data-a="bancosdepois">Depois</button>` : demo ? `<span class="sp">Dados de exemplo</span><button class="btn" data-a="sairdemo">Sair do exemplo</button>` : fail ? `<span class="sp">${esc(fail)}</span>${L.size + E.size ? '' : '<button class="btn" data-a="demo">Ver exemplo</button>'}` : '';
+  const nt = !demo && live && semCartao.length ? `<span class="sp">Cartão <b>${esc(semCartao[0].info.nome)}</b>: fechamento e vencimento pendentes</span><button class="btn p" data-a="ligacard">Completar cartão</button>` : !demo && live && pedeSync ? `<span class="sp">Sincronização pendente</span><button class="btn p" data-a="sinc">Sincronizar</button>` : bancos && !demo ? `<span class="sp">${[bancos.novos && `<b>${bancos.novos}</b> ${bancos.novos > 1 ? 'movimentações novas' : 'movimentação nova'}`, bancos.velhos && `<b>${bancos.velhos}</b> compra${bancos.velhos > 1 ? 's' : ''} de cartão para revisar`].filter(Boolean).join(' · ')}</span><button class="btn p" data-a="bancos">Revisar</button><button class="btn" data-a="bancosdepois">Depois</button>` : demo ? `<span class="sp">Dados de exemplo</span><button class="btn" data-a="sairdemo">Sair do exemplo</button>` : fail ? `<span class="sp">${esc(fail)}</span>${L.size + E.size ? '' : '<button class="btn" data-a="demo">Ver exemplo</button>'}` : '';
   if (nota.v !== nt) $('note').innerHTML = nota.v = nt;
 }
 
@@ -793,6 +793,7 @@ const A = {
   interna(v) { const i = acha(v), d = L.get(i.id); S.sel = null; muda([['lancamentos', i.id, { ...d, interna: !d.interna }]], d.interna ? 'Incluído nos totais' : 'Transferência entre contas'); },
   conferir(v) { telaConfere(v, S.fat); },
   ligacard() { const q = semCartao[0]; if (q) telaCartao(null, id => { const c = cartoes().get(id); grava('ajustes', idC(id), { ...c, contas: [q.conta] }); S.card = id; S.fat = null; ligaCartoes(); ir('cartoes'); }, q); },
+  sinc() { window.gestor?.sincroniza(); },
   novocard() { telaCartao(null, id => { S.card = id; S.fat = null; ir('cartoes'); }); }, editcard(v) { telaCartao(v, () => { if (ultimo) ligaCartoes(); else render(); }); },
   pagoparte(v) { telaParte(v, S.fat); }, delpg(v, b) { const c = cartoes().get(v); muda([['ajustes', idC(v), { ...c, pagos: c.pagos.filter(p => p.id !== b.dataset.e) }]], 'Pagamento excluído'); },
   delcard(v) { const c = cartoes().get(v); S.card = null; muda([['ajustes', idC(v), null]], `Cartão ${c.nome} excluído`); },

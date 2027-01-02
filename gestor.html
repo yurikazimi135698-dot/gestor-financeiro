@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="gestor-financeiro" content="2.0.0">
+<meta name="gestor-financeiro" content="2.1.0">
 <title>Gestor financeiro</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -44,7 +44,8 @@ nav a[aria-current=page]{background:var(--v);color:#fff}
   <div class="logo"><svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="12" fill="#5546e8"/><rect x="9" y="19" width="5" height="10" rx="2.5" fill="#b9b2fb"/><rect x="16.5" y="14" width="5" height="15" rx="2.5" fill="#dcd8fe"/><rect x="24" y="9" width="5" height="20" rx="2.5" fill="#fff"/></svg>Gestor<br>financeiro</div>
   <nav aria-label="Seções" id="nav"></nav>
   <span class="sync wait" id="sync" role="status">Carregando</span>
-  <button class="ic" id="csv" hidden title="Baixar lançamentos em planilha (CSV)" aria-label="Baixar lançamentos em planilha CSV"></button>
+  <button class="ah" id="bsi" title="Sincronizar bancos"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5"/></svg><span>Sincronizar</span></button>
+  <button class="ah" id="bup" title="Atualizar o sistema"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/></svg><span>Atualizar</span></button>
 </header>
 <div id="note"></div>
 <style>
@@ -162,8 +163,8 @@ dialog.larga{width:min(820px,calc(100vw - 20px))}.solta{position:relative;border
 <div id="porta"></div>
 <div id="upd"></div>
 <main id="main"><p class="sub">Carregando…</p></main>
-<style>.fechado main,.fechado footer,.fechado nav,.fechado .sync,.fechado #csv,.fechado #note,.fechado #upd{display:none!important}#upd:not(:empty){background:var(--card);border:2px solid var(--v);border-radius:18px;padding:10px 10px 10px 16px;margin-bottom:20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}footer .fim{display:flex;gap:10px;align-items:center;flex-wrap:wrap;flex:1 1 100%}footer .fim span{flex:1 1 200px}footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:26px;padding-top:18px;border-top:1px solid var(--line);font-size:15px;color:var(--sub)}footer p{flex:1 1 300px}footer .btn{color:var(--ink)}.ava{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-style:normal;font-weight:700;font-size:16px;flex:none}.ava.g{width:84px;height:84px;font-size:36px}.ava.nv{background:transparent;border:2px dashed #b3abf3;color:var(--v)}#eu{display:flex;align-items:center;gap:9px;height:46px;padding:0 15px 0 6px;border-radius:23px;background:var(--card);border:1px solid var(--line);font-weight:700;font-size:15px;max-width:190px}#eu span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#eu:hover{border-color:var(--v2)}.fechado #eu{display:none}@media(max-width:1290px){#eu span{display:none}#eu{padding:0 5px}}.login{max-width:720px;margin:6vh auto 9vh;text-align:center;display:grid;gap:26px;justify-items:center;animation:sobe .5s cubic-bezier(.2,.8,.2,1)}.login h1{font-size:34px}.us{display:flex;flex-wrap:wrap;justify-content:center;gap:16px}.us button{width:156px;padding:24px 12px 18px;border-radius:26px;background:var(--card);border:1px solid var(--line);display:grid;justify-items:center;gap:14px;transition:transform .2s,box-shadow .2s,border-color .2s}.us button:hover{transform:translateY(-5px);border-color:var(--v2);box-shadow:0 16px 34px rgba(70,56,170,.16)}.us b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px}.login form{width:min(400px,100%);background:var(--card);border:1px solid var(--line);border-radius:28px;padding:28px;text-align:left}.login form .ava{justify-self:center}.login form h1{text-align:center;font-size:28px;overflow-wrap:anywhere}.login .btn{justify-content:center}#perr{color:var(--red);font-weight:700;font-size:15px}.login #perr:empty{display:none}.login .junta small{display:block;font-weight:500;color:var(--sub);font-size:14px}.login .btn.g{color:var(--ink);background:transparent}#dlgu{width:min(480px,calc(100vw - 20px))}#dlgu .ic{font-size:24px}footer label:focus-within{outline:3px solid var(--v2);outline-offset:2px}footer input{position:absolute;opacity:0;width:1px;height:1px}</style>
-<footer><p id="onde" role="status"></p><button class="btn" id="tp">Trocar pasta</button><button class="btn" id="bk">Baixar backup</button><label class="btn" style="cursor:pointer">Restaurar backup<input type="file" id="rs" accept=".json,application/json"></label><div class="fim"><span id="ver"></span><button class="btn" id="volta" hidden></button></div></footer></footer>
+<style>.fechado main,.fechado footer,.fechado nav,.fechado .sync,.fechado #csv,.fechado #note,.fechado #upd{display:none!important}#upd:not(:empty){background:var(--card);border:2px solid var(--v);border-radius:18px;padding:10px 10px 10px 16px;margin-bottom:20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}footer .fim{display:flex;gap:10px;align-items:center;flex-wrap:wrap;flex:1 1 100%}footer .fim span{flex:1 1 200px}footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:26px;padding-top:18px;border-top:1px solid var(--line);font-size:15px;color:var(--sub)}footer p{flex:1 1 300px}footer .btn{color:var(--ink)}.ava{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-style:normal;font-weight:700;font-size:16px;flex:none}.ava.g{width:84px;height:84px;font-size:36px}.ava.nv{background:transparent;border:2px dashed #b3abf3;color:var(--v)}#eu{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--card);border:1px solid var(--line);flex:none;transition:border-color .2s}#eu:hover{border-color:var(--v2)}.fechado #eu,.fechado .ah{display:none}.ah{display:flex;align-items:center;gap:8px;height:46px;padding:0 15px 0 12px;border-radius:17px;background:var(--card);border:1px solid var(--line);font-weight:700;font-size:15px;white-space:nowrap;flex:none;position:relative;transition:border-color .2s,transform .2s}.ah:hover:not(:disabled){border-color:var(--v2);transform:translateY(-2px)}.ah:disabled{opacity:.75;cursor:default}.ah svg.i{width:20px;color:var(--v)}#bsi.gira svg{animation:giro 1s linear infinite}#bup.gira svg{animation:desce .7s ease-in infinite}@keyframes giro{to{transform:rotate(360deg)}}@keyframes desce{from{transform:translateY(-4px);opacity:.3}to{transform:translateY(4px)}}#bup.nova::after{content:'';position:absolute;top:-3px;right:-3px;width:13px;height:13px;border-radius:50%;background:#e2572b;border:2px solid var(--app)}header{gap:10px!important}.sync{font-size:0!important;margin-right:2px}.sync.off{font-size:14px!important}@media(min-width:861px){nav a{padding:0 15px!important}}@media(max-width:1330px){.ah span{display:none}.ah{padding:0;width:46px;justify-content:center}}#dlgb{width:min(520px,calc(100vw - 20px))}#dlgb textarea{height:auto;padding:12px 14px;resize:vertical;font-family:inherit}#dlgb .ic{font-size:24px}#dlgb a.btn{text-decoration:none;display:flex;align-items:center;color:var(--ink)}.login{max-width:720px;margin:6vh auto 9vh;text-align:center;display:grid;gap:26px;justify-items:center;animation:sobe .5s cubic-bezier(.2,.8,.2,1)}.login h1{font-size:34px}.us{display:flex;flex-wrap:wrap;justify-content:center;gap:16px}.us button{width:156px;padding:24px 12px 18px;border-radius:26px;background:var(--card);border:1px solid var(--line);display:grid;justify-items:center;gap:14px;transition:transform .2s,box-shadow .2s,border-color .2s}.us button:hover{transform:translateY(-5px);border-color:var(--v2);box-shadow:0 16px 34px rgba(70,56,170,.16)}.us b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:17px}.login form{width:min(400px,100%);background:var(--card);border:1px solid var(--line);border-radius:28px;padding:28px;text-align:left}.login form .ava{justify-self:center}.login form h1{text-align:center;font-size:28px;overflow-wrap:anywhere}.login .btn{justify-content:center}#perr{color:var(--red);font-weight:700;font-size:15px}.login #perr:empty{display:none}.login .junta small{display:block;font-weight:500;color:var(--sub);font-size:14px}.login .btn.g{color:var(--ink);background:transparent}#dlgu{width:min(480px,calc(100vw - 20px))}#dlgu .ic{font-size:24px}footer label:focus-within{outline:3px solid var(--v2);outline-offset:2px}footer input{position:absolute;opacity:0;width:1px;height:1px}</style>
+<footer><p id="onde" role="status"></p><button class="btn" id="tp">Trocar pasta</button><button class="btn" id="csv" hidden></button><button class="btn" id="bk">Baixar backup</button><label class="btn" style="cursor:pointer">Restaurar backup<input type="file" id="rs" accept=".json,application/json"></label><div class="fim"><span id="ver"></span><button class="btn" id="volta" hidden></button></div></footer></footer>
 </div>
 <div id="tip"></div>
 <div id="toast" role="status" hidden></div>
@@ -682,12 +683,12 @@ function telaNovo(leg) {
 // botão do usuário no topo
 function chip() {
   if (!usuario) return; let b = el('eu'); if (!b) { b = document.createElement('button'); b.id = 'eu'; b.onclick = telaConta; document.querySelector('header').append(b); }
-  b.innerHTML = `${ava(usuario)}<span>${seg(usuario.nome)}</span>`; b.setAttribute('aria-label', `Usuário ${usuario.nome}`);
+  b.innerHTML = ava(usuario); b.title = usuario.nome; b.setAttribute('aria-label', `Usuário ${usuario.nome}`);
 }
 function telaConta() {
   let d = el('dlgu'); if (!d) { d = document.createElement('dialog'); d.id = 'dlgu'; d.setAttribute('aria-label', 'Usuário'); document.body.append(d); } const u = lista.find(x => x.id === usuario.id) || usuario;
-  d.innerHTML = `<form novalidate><div class="hd"><h2>Usuário</h2><button type="button" class="ic" id="dx" aria-label="Fechar">×</button></div><button type="button" class="btn" id="dt2">Trocar usuário</button><label>Nome<input class="fld" id="dn" maxlength="30" autocomplete="off" value="${seg(u.nome)}"></label>${u.senha ? '<label>Senha atual<input class="fld" type="password" id="d0" autocomplete="current-password"></label>' : ''}<div class="c2"><label>Nova senha<input class="fld" type="password" id="d1" autocomplete="new-password"></label><label>Repetir senha<input class="fld" type="password" id="d2" autocomplete="new-password"></label></div>${u.senha ? '<label class="junta"><input type="checkbox" id="dr"><span>Remover senha</span></label>' : ''}<p class="est warn2" id="de" role="alert"></p><div class="ft"><button type="button" class="btn" id="dd">Excluir usuário</button><button class="btn p">Salvar</button></div></form>`;
-  if (!d.open) d.showModal(); const er = m => el('de').textContent = m, atual = async () => !u.senha || await confereSenha(u, el('d0').value); el('dx').onclick = () => d.close(); el('dt2').onclick = sai;
+  d.innerHTML = `<form novalidate><div class="hd"><h2>Usuário</h2><button type="button" class="ic" id="dx" aria-label="Fechar">×</button></div><div class="c2"><button type="button" class="btn" id="dt2">Trocar usuário</button><button type="button" class="btn" id="db">Conectar bancos</button></div><label>Nome<input class="fld" id="dn" maxlength="30" autocomplete="off" value="${seg(u.nome)}"></label>${u.senha ? '<label>Senha atual<input class="fld" type="password" id="d0" autocomplete="current-password"></label>' : ''}<div class="c2"><label>Nova senha<input class="fld" type="password" id="d1" autocomplete="new-password"></label><label>Repetir senha<input class="fld" type="password" id="d2" autocomplete="new-password"></label></div>${u.senha ? '<label class="junta"><input type="checkbox" id="dr"><span>Remover senha</span></label>' : ''}<p class="est warn2" id="de" role="alert"></p><div class="ft"><button type="button" class="btn" id="dd">Excluir usuário</button><button class="btn p">Salvar</button></div></form>`;
+  if (!d.open) d.showModal(); const er = m => el('de').textContent = m, atual = async () => !u.senha || await confereSenha(u, el('d0').value); el('dx').onclick = () => d.close(); el('dt2').onclick = sai; el('db').onclick = () => { d.close(); telaBancos(); };
   d.querySelector('form').onsubmit = async e => {
     e.preventDefault(); const n = limpo(el('dn').value), a = el('d1').value, tira = el('dr')?.checked, m = erroNome(n, u.id) || erroSenha(a, el('d2').value); er(m); if (m) return;
     try { if ((a || tira) && !await atual()) return er('Senha atual incorreta.'); const sn = a ? await novaSenha(a) : tira ? { senha: undefined } : {}; await mudaUsuarios(l => l.map(x => x.id === u.id ? { ...x, nome: n, ...sn } : x)); usuario = lista.find(x => x.id === u.id); chip(); rodape(true); document.title = `Gestor financeiro · ${n}`; d.close(); } catch (x) { er(falha(x)); }
@@ -713,14 +714,15 @@ el('rs').onchange = async e => {
 };
 
 /* ---------- versão ----------
-   quem atualiza é o "Atualizar Gestor.bat", que baixa a versão nova do GitHub. Aqui só dá para voltar à anterior. */
+   o botão Atualizar baixa a versão nova do GitHub, confere o sha256 e troca o programa na pasta. O "Atualizar Gestor.bat" faz o mesmo por fora. */
+const REPO = 'https://api.github.com/repos/yurikazimi135698-dot/gestor-financeiro/contents/', doRepo = async n => { const r = await fetch(REPO + n, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store', credentials: 'omit' }); if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? 'limite de consultas do GitHub, nova tentativa em 1 hora' : 'GitHub indisponível'); return r.text(); };
 const VERSAO = document.querySelector('meta[name=gestor-financeiro]').content;
 const maisNova = (a, b) => { const p = String(a).split('.').map(Number), q = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((p[i] || 0) !== (q[i] || 0)) return (p[i] || 0) > (q[i] || 0); return false; };
 const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const versaoDe = h => h.match(/<meta name="gestor-financeiro" content="(\d+\.\d+\.\d+)">/)?.[1];
 const seguro = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const aviso = (msg, bts = []) => { el('upd').innerHTML = msg ? `<span class="sp">${seguro(msg)}</span>` + bts.map((b, i) => `<button class="btn ${i ? '' : 'p'}" id="u${i}">${seguro(b[0])}</button>`).join('') : ''; bts.forEach((b, i) => el('u' + i).onclick = b[1]); };
-async function troca(html, versao) {
+async function troca(html, versao, linha = versao + '\n') {
   if (fila) await fila;
   await copia(`antes-da-versao-${versao}-${carimbo()}.json`, texto(dados));
   const meu = decodeURIComponent(location.pathname.split('/').pop()); let nome = 'Gestor Financeiro.html', velho = null;
@@ -728,7 +730,7 @@ async function troca(html, versao) {
   if (velho) await escreve(await raiz.getDirectoryHandle('versoes-anteriores', { create: true }), `Gestor Financeiro ${versaoDe(velho)}.html`, velho);
   const h = await escreve(raiz, nome, html);
   if (await sha(await (await h.getFile()).text()) !== await sha(html)) { if (velho) await escreve(raiz, nome, velho); throw new Error('gravação não concluída, versão atual mantida'); }
-  await escreve(raiz, 'versao.txt', versao + '\n');
+  await escreve(raiz, 'versao.txt', linha);
   ls.set('atualizada', versao); location.reload();
 }
 function procura() {
@@ -749,10 +751,115 @@ async function novidade() {
   if (!pasta || !dados || el('upd').innerHTML) return;
   try {
     const r = await fetch('https://raw.githubusercontent.com/yurikazimi135698-dot/gestor-financeiro/main/versao.txt', { cache: 'no-store', credentials: 'omit' }), v = r.ok && (await r.text()).match(/^(\d+\.\d+\.\d+) /)?.[1];
-    if (v && maisNova(v, VERSAO) && v !== depois) aviso(`Versão ${v} disponível: Atualizar Gestor.bat`, [['Depois', () => { depois = v; aviso(''); }]]);
+    if (v && maisNova(v, VERSAO) && v !== depois) el('bup').classList.add('nova'), aviso(`Versão ${v} disponível`, [['Atualizar', atualiza], ['Depois', () => { depois = v; aviso(''); }]]);
   } catch {}
 }
 let depois = ''; setInterval(novidade, 3 * 36e5);
+
+// falha de rede do navegador não traz motivo
+const motivo = e => e instanceof TypeError ? 'sem conexão' : e.name === 'NotAllowedError' ? 'permissão de gravação negada' : e.message || 'erro desconhecido';
+const ocupa = (b, sim) => { b.disabled = sim; b.classList.toggle('gira', sim); };
+async function atualiza() {
+  const b = el('bup'); if (b.disabled) return; if (!pasta || !dados) return avisa('Atualização disponível no Chrome e no Edge'); ocupa(b, true);
+  try {
+    const linha = await doRepo('versao.txt'), [, v, h] = linha.match(/^(\d+\.\d+\.\d+) ([0-9a-f]{64})\s*$/) || []; if (!v) throw new Error('resposta inválida do GitHub');
+    if (!maisNova(v, VERSAO)) { b.classList.remove('nova'); aviso(''); avisa(`Versão ${VERSAO} · já atualizado`); return; }
+    aviso(`Baixando a versão ${v}…`); const html = await doRepo('gestor.html'); if (await sha(html) !== h || versaoDe(html) !== v) throw new Error('arquivo baixado não confere, versão atual mantida');
+    // o sincronizador por fora continua opcional: se existir na pasta, acompanha a versão
+    try { await raiz.getFileHandle('sincronizar-bancos.ps1'); const [q, t] = await Promise.all([doRepo('versao-bancos.txt'), doRepo('sincronizar-bancos.ps1')]); if (await sha(t) === q.trim()) await escreve(raiz, 'sincronizar-bancos.ps1', t); } catch {}
+    await troca(html, v, linha);
+  } catch (e) { aviso(''); avisa(`Falha ao atualizar: ${motivo(e)}`); } finally { ocupa(b, false); }
+}
+
+/* ---------- bancos ----------
+   lê o Pluggy direto do navegador e grava extratos/bancos.json do usuário, no mesmo formato do "Sincronizar Bancos.bat".
+   As chaves ficam no navegador, por usuário, cifradas com uma chave que não pode ser exportada. Nunca vão para a pasta nem para o GitHub. */
+const PLUGGY = 'https://api.pluggy.ai', idCfg = () => 'bancos:' + raiz.name + ':' + usuario.id, pega = k => idb('readonly', s => s.get(k)), poe = (k, v) => idb('readwrite', s => s.put(v, k));
+async function cofre() { let k = await pega('cofre'); if (!k) { k = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); await poe('cofre', k); } return k; }
+async function leChaves() { try { const c = await pega(idCfg()); return c ? JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: c.iv }, await cofre(), c.d))) : null; } catch { return null; } }
+async function gravaChaves(o) { const iv = crypto.getRandomValues(new Uint8Array(12)); await poe(idCfg(), { iv, d: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cofre(), new TextEncoder().encode(JSON.stringify(o))) }); }
+async function chama(caminho, chave, corpo) {
+  for (let t = 0; ; t++) {
+    const r = await fetch(PLUGGY + caminho, { method: corpo ? 'POST' : 'GET', headers: { Accept: 'application/json', ...(chave ? { 'X-API-KEY': chave } : {}), ...(corpo ? { 'Content-Type': 'application/json' } : {}) }, ...(corpo ? { body: JSON.stringify(corpo) } : {}), cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(60000) });
+    if (r.ok) return r.json(); if ((r.status === 429 || r.status >= 500) && t < 2) { await new Promise(k => setTimeout(k, 1500 * (t + 1))); continue; }
+    throw Object.assign(new Error(`Pluggy respondeu ${r.status}`), { status: r.status });
+  }
+}
+async function autentica(c) { try { return (await chama('/auth', '', { clientId: c.id, clientSecret: c.segredo })).apiKey; } catch (e) { if ([400, 401, 403].includes(e.status)) { const x = new Error('chaves recusadas pelo Pluggy'); x.name = 'Chaves'; throw x; } throw e; } }
+// horário de Brasília; data pura (meia-noite em UTC) fica como está
+const brt = d => new Date(Date.parse(d) - 3 * 36e5).toISOString(), diaP = d => /^\d{4}-\d\d-\d\d$/.test(d) || /T00:00:00(\.0+)?Z$/.test(d) ? d.slice(0, 10) : brt(d).slice(0, 10);
+async function leBanco(item, grupo, k, hoje) {
+  const q = encodeURIComponent, mesD = (n, dia) => { const [a, m, d] = hoje.split('-').map(Number), x = ymI(hoje) + n; return dia === 1 ? iYm(x) + '-01' : diaEm(x, d); }, soma1 = d => new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10), cents = v => Math.round(+(Math.abs(+v) * 100).toFixed(4));
+  let nome = 'Banco', quando = '', velho = false;
+  try { const x = await chama('/items/' + q(item), k); nome = x.connector?.name || nome; quando = x.lastUpdatedAt ? brt(x.lastUpdatedAt).slice(0, 16) : ''; velho = x.statusDetail?.creditCards?.isUpdated === false; } catch {}
+  const out = []; for (const c of (await chama('/accounts?itemId=' + q(item), k)).results || []) {
+    const cartao = c.type === 'CREDIT', fat = {}; let rot = /pluggy|^Banco$/i.test(nome) && c.name ? String(c.name) : nome; if (cartao) rot += ' (cartao)';
+    if (cartao) try { for (const b of (await chama('/bills?accountId=' + q(c.id), k)).results || []) if (b.id && b.dueDate) fat[b.id] = diaP(b.dueDate).slice(0, 7); } catch {}
+    // no cartão, também as parcelas dos próximos 5 anos, um ano por vez
+    const de = mesD(-2, 1), trechos = cartao ? [[de, mesD(12)], ...[1, 2, 3, 4].map(a => [soma1(mesD(12 * a)), mesD(12 * a + 12)])] : [[de, hoje]], its = [], vistos = new Set();
+    for (const [i, [a, b]] of trechos.entries()) {
+      let u = `?accountId=${q(c.id)}&dateFrom=${a}&dateTo=${b}`, achou = 0;
+      for (let n = 0; u && n < 40; n++) {
+        const r = await chama('/v2/transactions' + u, k);
+        for (const t of r.results || []) {
+          achou++; if (vistos.has(t.id)) continue; vistos.add(t.id); if (!cartao && t.status === 'PENDING') continue;
+          const cc = t.creditCardMetadata, parc = cc && cc.totalInstallments > 1 && cc.installmentNumber >= 1, d = diaP(t.date); if (d > hoje && !parc) continue;
+          const v = cents(t.amountInAccountCurrency ?? t.amount), m = { id: String(t.id), data: d, desc: String(t.description ?? ''), valor: t.type === 'CREDIT' ? v : -v };
+          if (parc) { m.k = cc.installmentNumber; m.n = cc.totalInstallments; }
+          if (cartao) { if (t.status === 'PENDING') m.s = 'A'; else if (t.status === 'POSTED') m.s = 'F'; if (fat[cc?.billId]) m.f = fat[cc.billId]; if (d > hoje) m.fut = 1; }
+          its.push(m);
+        }
+        u = r.next ? String(r.next).replace(/^[^?]*(?=\?)/, '') : '';
+      }
+      if (i && !achou) break;
+    }
+    const o = { conta: rot, grupo, tipo: String(c.type), itens: its }, cd = c.creditData || {}; if (quando) o.atualizado = quando;
+    if (cartao) {
+      if (velho) o.velho = true; const us = c.balance ?? (cd.creditLimit != null && cd.availableCreditLimit != null ? cd.creditLimit - cd.availableCreditLimit : null); if (us != null) o.usado = Math.round(+(us * 100).toFixed(4));
+      if (cd.balanceDueDate) o.vence = +diaP(cd.balanceDueDate).slice(8, 10); if (cd.balanceCloseDate) o.fecha = +diaP(cd.balanceCloseDate).slice(8, 10); if (cd.creditLimit) o.limite = Math.round(cd.creditLimit * 100); o.final = String(c.number || '').match(/\d{4}$/)?.[0];
+    }
+    out.push(o);
+  }
+  return out;
+}
+async function sincroniza(cfg) {
+  const b = el('bsi'); if (b.disabled) return; if (!pasta || !dados) return avisa('Sincronização disponível no Chrome e no Edge');
+  ocupa(b, true);
+  try {
+    cfg = cfg?.id ? cfg : await leChaves(); if (!cfg) return void telaBancos();
+    const k = await autentica(cfg), hoje = hojeStr(), rs = await Promise.allSettled(cfg.itens.map((i, n) => leBanco(i, n + 1, k, hoje))), contas = [], tem = new Set(), falhas = rs.filter(r => r.status === 'rejected').length;
+    // dois cartões com o mesmo nome: o segundo leva o final do número
+    for (const c of rs.flatMap(r => r.value || [])) { const { final, ...o } = c; if (final && tem.has(o.conta)) o.conta += ' ' + final; tem.add(o.conta); contas.push(o); }
+    if (!contas.length) throw new Error(falhas ? motivo(rs.find(r => r.reason).reason) : 'nenhuma conta encontrada');
+    const o = { formato: 1, geradoEm: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19), contas }, h = await escreve(await pasta.getDirectoryHandle('extratos', { create: true }), 'bancos.json', JSON.stringify(o)); bancoVisto = (await h.getFile()).lastModified;
+    dispatchEvent(new CustomEvent('bancos', { detail: o })); const at = contas.map(c => c.atualizado).filter(Boolean).sort()[0];
+    avisa(falhas ? `Sincronizado · ${falhas} banco${falhas > 1 ? 's' : ''} sem resposta` : `Sincronizado${at ? ` · dados do banco de ${at.slice(8, 10)}/${at.slice(5, 7)}, ${at.slice(11, 16)}` : ''}`);
+  } catch (e) { if (e.name === 'Chaves') telaBancos('Chaves recusadas pelo Pluggy.'); else avisa(`Falha ao sincronizar: ${motivo(e)}`); } finally { ocupa(b, false); }
+}
+// traz as chaves que já estão no "Sincronizar Bancos.bat": ele devolve cifrado para uma chave que só existe nesta página
+async function importaChaves(vivo) {
+  const par = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-1' }, false, ['encrypt', 'decrypt']), j = await crypto.subtle.exportKey('jwk', par.publicKey), some = async n => { try { await pasta.removeEntry(n); } catch {} };
+  await some('chaves.tmp.json'); await escreve(pasta, 'pedido-chaves.json', JSON.stringify({ n: j.n, e: j.e }));
+  try {
+    while (vivo()) {
+      let t = null; try { t = JSON.parse(await (await (await pasta.getFileHandle('chaves.tmp.json')).getFile()).text()); } catch {}
+      if (t?.fim) { const a = async x => new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, par.privateKey, Uint8Array.from(atob(x), c => c.charCodeAt(0)))); return { id: await a(t.id), segredo: await a(t.segredo), itens: await Promise.all([].concat(t.itens).map(a)) }; }
+      await new Promise(k => setTimeout(k, 1200));
+    }
+    return null;
+  } finally { await some('chaves.tmp.json'); await some('pedido-chaves.json'); }
+}
+async function telaBancos(erro = '') {
+  let d = el('dlgb'); if (!d) { d = document.createElement('dialog'); d.id = 'dlgb'; d.setAttribute('aria-label', 'Conectar bancos'); document.body.append(d); }
+  let bat = false; try { await raiz.getFileHandle('sincronizar-bancos.ps1'); await (await pasta.getDirectoryHandle('extratos')).getFileHandle('bancos.json'); bat = true; } catch {}
+  const tem = await leChaves(); d.innerHTML = `<form novalidate autocomplete="off"><div class="hd"><h2>Conectar bancos</h2><button type="button" class="ic" id="bx" aria-label="Fechar">×</button></div>${bat && !tem ? '<button type="button" class="btn" id="bi">Usar chaves do Sincronizar Bancos.bat</button>' : ''}<label>Client ID<input class="fld" id="b1" autocomplete="off" spellcheck="false"></label><label>Client Secret<input class="fld" type="password" id="b2" autocomplete="new-password"></label><label>itemId de cada banco<textarea class="fld" id="b3" rows="4" spellcheck="false"></textarea></label><p class="est warn2" id="be" role="alert"></p><div class="ft"><a class="btn" href="https://passport.pluggy.ai" target="_blank" rel="noopener noreferrer">Pluggy Passport</a><button class="btn p" id="bk2">Conectar</button></div></form>`;
+  if (!d.open) d.showModal(); const er = (m, ok) => { el('be').textContent = m; el('be').className = 'est ' + (ok ? '' : 'warn2'); }; er(erro); let vivo = true; d.onclose = () => { vivo = false; d.innerHTML = ''; }; el('bx').onclick = () => d.close();
+  const usa = async c => { el('bk2').disabled = true; er('Conectando…', 1); try { await autentica(c); await gravaChaves(c); d.close(); sincroniza(c); } catch (e) { er(`Falha ao conectar: ${motivo(e)}.`); el('bk2').disabled = false; } };
+  d.querySelector('form').onsubmit = e => { e.preventDefault(); const u = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, c = { id: el('b1').value.trim(), segredo: el('b2').value.trim(), itens: [...new Set(el('b3').value.split(/[\s,;]+/).filter(Boolean))] }; if (!u.test(c.id)) return er('Client ID inválido.'); if (!c.segredo) return er('Informe o Client Secret.'); if (!c.itens.length || !c.itens.every(x => u.test(x))) return er('itemId inválido.'); usa(c); };
+  if (el('bi')) el('bi').onclick = async () => { el('bi').disabled = true; er('Aguardando Sincronizar Bancos.bat…', 1); try { const c = await importaChaves(() => vivo); if (c && vivo) await usa(c); } catch (e) { if (vivo) { er(`Falha ao importar: ${motivo(e)}.`); el('bi').disabled = false; } } };
+}
+window.gestor = { sincroniza: () => sincroniza(), bancos: () => telaBancos() };
+el('bsi').onclick = () => sincroniza(); el('bup').onclick = atualiza;
 
 (async () => {
   document.body.classList.add('fechado');
@@ -833,7 +940,7 @@ function status() {
   s.className = 'sync ' + c; if (s.textContent !== m) s.textContent = m; estado();
 }
 function nota() {
-  const nt = !demo && live && semCartao.length ? `<span class="sp">Cartão <b>${esc(semCartao[0].info.nome)}</b>: fechamento e vencimento pendentes</span><button class="btn p" data-a="ligacard">Completar cartão</button>` : !demo && live && pedeSync ? `<span class="sp">Sincronização pendente: <b>Sincronizar Bancos.bat</b></span>` : bancos && !demo ? `<span class="sp">${[bancos.novos && `<b>${bancos.novos}</b> ${bancos.novos > 1 ? 'movimentações novas' : 'movimentação nova'}`, bancos.velhos && `<b>${bancos.velhos}</b> compra${bancos.velhos > 1 ? 's' : ''} de cartão para revisar`].filter(Boolean).join(' · ')}</span><button class="btn p" data-a="bancos">Revisar</button><button class="btn" data-a="bancosdepois">Depois</button>` : demo ? `<span class="sp">Dados de exemplo</span><button class="btn" data-a="sairdemo">Sair do exemplo</button>` : fail ? `<span class="sp">${esc(fail)}</span>${L.size + E.size ? '' : '<button class="btn" data-a="demo">Ver exemplo</button>'}` : '';
+  const nt = !demo && live && semCartao.length ? `<span class="sp">Cartão <b>${esc(semCartao[0].info.nome)}</b>: fechamento e vencimento pendentes</span><button class="btn p" data-a="ligacard">Completar cartão</button>` : !demo && live && pedeSync ? `<span class="sp">Sincronização pendente</span><button class="btn p" data-a="sinc">Sincronizar</button>` : bancos && !demo ? `<span class="sp">${[bancos.novos && `<b>${bancos.novos}</b> ${bancos.novos > 1 ? 'movimentações novas' : 'movimentação nova'}`, bancos.velhos && `<b>${bancos.velhos}</b> compra${bancos.velhos > 1 ? 's' : ''} de cartão para revisar`].filter(Boolean).join(' · ')}</span><button class="btn p" data-a="bancos">Revisar</button><button class="btn" data-a="bancosdepois">Depois</button>` : demo ? `<span class="sp">Dados de exemplo</span><button class="btn" data-a="sairdemo">Sair do exemplo</button>` : fail ? `<span class="sp">${esc(fail)}</span>${L.size + E.size ? '' : '<button class="btn" data-a="demo">Ver exemplo</button>'}` : '';
   if (nota.v !== nt) $('note').innerHTML = nota.v = nt;
 }
 
@@ -1560,6 +1667,7 @@ const A = {
   interna(v) { const i = acha(v), d = L.get(i.id); S.sel = null; muda([['lancamentos', i.id, { ...d, interna: !d.interna }]], d.interna ? 'Incluído nos totais' : 'Transferência entre contas'); },
   conferir(v) { telaConfere(v, S.fat); },
   ligacard() { const q = semCartao[0]; if (q) telaCartao(null, id => { const c = cartoes().get(id); grava('ajustes', idC(id), { ...c, contas: [q.conta] }); S.card = id; S.fat = null; ligaCartoes(); ir('cartoes'); }, q); },
+  sinc() { window.gestor?.sincroniza(); },
   novocard() { telaCartao(null, id => { S.card = id; S.fat = null; ir('cartoes'); }); }, editcard(v) { telaCartao(v, () => { if (ultimo) ligaCartoes(); else render(); }); },
   pagoparte(v) { telaParte(v, S.fat); }, delpg(v, b) { const c = cartoes().get(v); muda([['ajustes', idC(v), { ...c, pagos: c.pagos.filter(p => p.id !== b.dataset.e) }]], 'Pagamento excluído'); },
   delcard(v) { const c = cartoes().get(v); S.card = null; muda([['ajustes', idC(v), null]], `Cartão ${c.nome} excluído`); },
@@ -1579,7 +1687,7 @@ new MutationObserver(simula).observe(main, { childList: true });
 const rota = () => { const h = location.hash.slice(1), t = TABS.some(x => x[0] === h) ? h : 'lancamentos'; if (t !== S.tab) { scrollTo(0, 0); anima = 'sobe'; } S.tab = t; render(); };
 addEventListener('hashchange', rota);
 
-$('csv').innerHTML = ic('baixa');
+$('csv').textContent = 'Baixar planilha';
 $('csv').onclick = async () => {
   const q = s => '"' + String(s).replace(/"/g, '""') + '"', fim = ymI(ymHoje()) + 12;
   const t = [['Data', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Situação', 'Parcela'], ...itensDet(fim).filter(i => ymI(i.ym) <= fim).map(i => [dataBR(i.data), isE(i) ? 'Entrada' : 'Saída', i.desc, i.cat, (i.valor / 100).toFixed(2).replace('.', ','), sit(i), i.parc ? `${i.parc[0]} de ${i.parc[1]}` : ''])].map(l => l.map(q).join(';')).join('\r\n');

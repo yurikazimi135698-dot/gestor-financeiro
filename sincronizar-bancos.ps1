@@ -20,6 +20,23 @@ function Usuarios {
 }
 function ArqCfg($u) { if (-not $u -or $u.Legado) { Join-Path $dirCfg 'bancos.xml' } else { Join-Path $dirCfg "bancos-$($u.Id).xml" } }
 function Destino($u) { if ($u) { Join-Path (Join-Path (Join-Path $pasta 'usuarios') $u.Id) 'extratos' } else { Join-Path $pasta 'extratos' } }
+# o botao Sincronizar do Gestor pode pedir as chaves: vao cifradas para uma chave que so existe na pagina aberta
+function Entregar($u) {
+    $dir = Join-Path (Join-Path $pasta 'usuarios') $u.Id; $ped = Join-Path $dir 'pedido-chaves.json'
+    if (-not (Test-Path $ped) -or -not (Test-Path (ArqCfg $u))) { return }
+    try {
+        $j = [IO.File]::ReadAllText($ped) | ConvertFrom-Json
+        $b64 = { param($s) $s = $s.Replace('-', '+').Replace('_', '/'); while ($s.Length % 4) { $s += '=' }; , [Convert]::FromBase64String($s) }
+        $p = New-Object Security.Cryptography.RSAParameters; $p.Modulus = & $b64 $j.n; $p.Exponent = & $b64 $j.e
+        $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider; $rsa.ImportParameters($p)
+        $cifra = { param($s) [Convert]::ToBase64String($rsa.Encrypt([Text.Encoding]::UTF8.GetBytes([string]$s), $true)) }
+        $cfg = Import-Clixml -Path (ArqCfg $u)
+        $o = [ordered]@{ id = (& $cifra $cfg.Id); segredo = (& $cifra (Texto $cfg.Segredo)); itens = @(@($cfg.Itens) | ForEach-Object { & $cifra $_ }); fim = $true }
+        [IO.File]::WriteAllText((Join-Path $dir 'chaves.tmp.json'), ([pscustomobject]$o | ConvertTo-Json -Compress))
+        Remove-Item $ped -Force
+        Write-Host "$($u.Nome): chaves entregues ao Gestor" -ForegroundColor Green
+    } catch { Write-Host "$($u.Nome): falha ao entregar as chaves. $($_.Exception.Message)" -ForegroundColor Yellow }
+}
 function Escolher($us) {
     if ($us.Count -eq 1) { return $us[0] }
     Write-Host ''
@@ -180,6 +197,7 @@ try {
         $alvo = @($us | Where-Object { Test-Path (ArqCfg $_) })
         if ($Configurar -or $alvo.Count -eq 0) { $u = Escolher $us; Configurar (ArqCfg $u) "- $($u.Nome)"; $alvo = @($u) }
         $erros = 0
+        foreach ($u in $alvo) { Entregar $u }
         foreach ($u in $alvo) {
             Write-Host ''
             Write-Host $u.Nome -ForegroundColor Cyan
