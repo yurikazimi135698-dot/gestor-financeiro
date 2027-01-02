@@ -49,6 +49,15 @@ x=ver(mk('2026-12-30',58000,T,[pgA],{velho:true}));A.equal(x.e.valor,40000);A.eq
 let b=mk('2026-12-30',60000,T,[pgA]);b.conf={fat:'2027-01',valor:41234};x=ver(b);A.equal(x.g('2027-01').falta,41234);
 x=ver(mk('2026-12-30',undefined,T,[pgA]));A.equal(x.e.valor,40000);
 // antes do limite de 5 anos as parcelas longas também saem da fatura atual
+// limite usado a mais que as compras, com fatura fechada: o excesso é da aberta; a menos: abate a fechada
+x=ver(mk('2027-01-10',70000,N,[pgA]));A.equal(x.e.fechada,40000);A.equal(x.e.valor,20000);A.equal(x.e.resto,-3000);A.equal(x.g('2027-01').falta,40000);
+x=ver(mk('2027-01-10',63000,N,[pgA]));A.equal(x.e.fechada,36000);A.equal(x.e.valor,17000);
+// fechada já paga e gasto novo sem detalhe não vira atraso
+x=ver(mk('2027-01-12',30000,N,[pgA,{id:'c4',data:'2027-01-11',valor:-40000,desc:'Pagamento de fatura'}]));A.equal(x.e.fechada,0);A.equal(x.e.valor,20000);A.equal(x.g('2027-01').pago,true);
+// total da fatura fechada vindo do banco: igual às compras (bruto ou líquido) não muda nada; diferente, vale o do banco
+const pre={id:'c5',data:'2026-12-28',valor:-10000,desc:'Pagamento de fatura'};
+for(const t of [40000,30000]){x=ver(mk('2027-01-10',57000,N,[pgA,pre],{faturas:[{f:'2027-01',total:t}]}));A.equal(x.e.fechada,30000);A.equal(x.e.valor,17000)}
+x=ver(mk('2027-01-10',63000,N,[pgA],{faturas:[{f:'2027-01',total:35500}]}));A.equal(x.e.fechada,35500);A.equal(x.e.valor,17500);
 console.log('espelho ok')}
 { // compras parceladas (valores inventados)
 const cd={nome:'X',fecha:8,vence:13},p=(id,data,valor,k,n,o={})=>({id,data,desc:o.desc||'LOJA A',valor:-valor,k,n,...o});

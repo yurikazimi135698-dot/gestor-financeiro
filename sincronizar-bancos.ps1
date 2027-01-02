@@ -117,8 +117,8 @@ function Sincronizar([string]$arqCfg, [string]$dir) {
                 if ($c.type -eq 'CREDIT') { $rot = "$rot (cartao)"; if (@($contas | Where-Object { $_.conta -eq $rot }).Count -and [string]$c.number -match '(\d{4})$') { $rot = "$rot " + $Matches[1] } }
                 $cartao = $c.type -eq 'CREDIT'
                 # cartao: descobre a fatura de cada compra e busca tambem as parcelas que ainda vao cair
-                $faturas = @{}
-                if ($cartao) { try { foreach ($b in @((Chamar 'GET' "$api/bills?accountId=$($c.id)" $null $k).results)) { if ($b.id -and $b.dueDate) { $faturas[[string]$b.id] = (Dia $b.dueDate).Substring(0, 7) } } } catch { } }
+                $faturas = @{}; $totais = @()
+                if ($cartao) { try { foreach ($b in @((Chamar 'GET' "$api/bills?accountId=$($c.id)" $null $k).results)) { if ($b.id -and $b.dueDate) { $fm = (Dia $b.dueDate).Substring(0, 7); $faturas[[string]$b.id] = $fm; if ($null -ne $b.totalAmount) { $totais += [pscustomobject]@{ f = $fm; total = [long][Math]::Round([decimal]$b.totalAmount * 100) } } } } } catch { } }
                 # no cartao, busca tambem as parcelas dos proximos 5 anos, um ano por vez
                 $trechos = @("dateFrom=$de&dateTo=$hoje")
                 if ($cartao) {
@@ -162,6 +162,7 @@ function Sincronizar([string]$arqCfg, [string]$dir) {
                 if ($quando) { $info.atualizado = $quando }
                 if ($cartao) {
                     if ($velho) { $info.velho = $true }
+                    if ($totais.Count) { $info.faturas = @($totais) }
                     # limite usado: compras em aberto mais todas as parcelas que ainda vao cair
                     if ($null -ne $c.balance) { $info.usado = [long][Math]::Round([decimal]$c.balance * 100) }
                     elseif ($c.creditData -and $null -ne $c.creditData.creditLimit -and $null -ne $c.creditData.availableCreditLimit) { $info.usado = [long][Math]::Round(([decimal]$c.creditData.creditLimit - [decimal]$c.creditData.availableCreditLimit) * 100) }

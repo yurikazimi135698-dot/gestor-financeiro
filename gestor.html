@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="gestor-financeiro" content="2.1.0">
+<meta name="gestor-financeiro" content="2.1.1">
 <title>Gestor financeiro</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -259,7 +259,7 @@ function montaBanco(o, conta) {
   for (const i of daConta) { const par = doCartao.filter(q => !usados.has(q.id) && q.valor === -i.valor && Math.abs(diasEntre(q.data, i.data)) <= 4).sort((a, b) => Math.abs(diasEntre(a.data, i.data)) - Math.abs(diasEntre(b.data, i.data)))[0]; if (par) usados.add(par.id); pags.push({ id: i.id, data: i.data, valor: -i.valor }); }
   for (const i of doCartao) if (!usados.has(i.id)) pags.push({ id: i.id, data: i.data, valor: i.valor });
   const quando = String(conta.atualizado || o.geradoEm || ''), b = { em: quando.slice(0, 10), hora: quando.slice(11, 16), usado: Number.isInteger(conta.usado) ? conta.usado : null, pags: pags.sort((x, y) => x.data < y.data ? -1 : 1) };
-  if (conta.velho) b.velho = true; if (conta.limite) b.limite = conta.limite;
+  if (conta.velho) b.velho = true; const fs = (conta.faturas || []).filter(x => /^\d{4}-\d\d$/.test(x?.f) && Number.isInteger(x.total)); if (fs.length) b.faturas = fs.map(x => ({ f: x.f, total: x.total })); if (conta.limite) b.limite = conta.limite;
   b.itens = its.filter(i => !ehPg(i)).map(i => ({ id: i.id, data: i.data, desc: String(i.desc || 'Sem descrição').replace(/\s+\d+\/\d+$/, '').slice(0, 80), valor: -i.valor, ...(i.n > 1 && i.k >= 1 && i.k <= i.n ? { k: i.k, n: i.n } : {}), ...(/^\d{4}-\d\d$/.test(i.f || '') ? { f: i.f } : {}), ...(i.s ? { s: i.s } : {}), ...(i.fut ? { fut: 1 } : {}) }));
   return b;
 }
@@ -278,14 +278,18 @@ function espelho(c, b) {
   const v0 = diaEm(ymI(ant), c.vence), emCobranca = v0 >= b.em, cand = b.pags.filter(p => p.data >= fechamento(ant, c)), S = l => l.reduce((s, p) => s + p.valor, 0);
   // pelas compras: o que foi pago depois do fechamento quita primeiro a fatura fechada
   // antes disso, os pagamentos feitos até o vencimento da retrasada são dela
-  const f2 = mais(ant, -1), v2 = diaEm(ymI(f2), c.vence); let falta2 = soma(f2), falta = soma(ant);
+  const f2 = mais(ant, -1), v2 = diaEm(ymI(f2), c.vence); const c2 = fechamento(f2, c), v3 = diaEm(ymI(f2) - 1, c.vence); let falta2 = soma(f2) - S(b.pags.filter(p => p.data < c2 && p.data > v3)), falta = soma(ant);
   for (const p of b.pags.filter(p => p.data < fechamento(ant, c) && p.data >= fechamento(f2, c))) if (p.data <= v2 && falta2 > 0 && p.valor <= falta2 + Math.max(100, soma(f2) * .02)) falta2 -= p.valor; else falta -= p.valor;
-  const doAnt = [], doAt = [];
+  const noFecho = falta, doAnt = [], doAt = [];
   for (const p of cand) if (p.data <= v0 && falta > 100 && p.valor <= falta + Math.max(100, soma(ant) * .02)) { falta -= p.valor; doAnt.push(p); } else doAt.push(p);
-  const conta = compras - S(doAt), contaAnt = emCobranca && !doAnt.length && !doAt.length ? Math.max(0, falta) : emCobranca && falta > 100 && !doAt.length ? falta : 0;
+  const conta = compras - S(doAt); let contaAnt = emCobranca && !doAnt.length && !doAt.length ? Math.max(0, falta) : emCobranca && falta > 100 && !doAt.length ? falta : 0;
+  // total da fatura fechada informado pelo banco: vale quando não é o mesmo que as compras já mostram
+  const bt = b.faturas?.find(x => x.f === ant)?.total, doBanco = emCobranca && bt != null && Math.abs(bt - noFecho) > 1 && Math.abs(bt - soma(ant)) > 1; if (doBanco) contaAnt = Math.max(0, bt - S(doAnt));
   const total = b.usado == null ? null : b.usado - futuras; let pagos = doAt, fechada = 0, valor = conta, certo = false;
   if (total != null) {
-    fechada = emCobranca ? Math.max(0, total - conta) : 0; if (fechada && !contaAnt && !doAt.length && fechada <= 100) fechada = 0; valor = total - fechada; certo = total === conta + contaAnt;
+    fechada = emCobranca ? Math.max(0, total - conta) : 0; if (fechada && !contaAnt && !doAt.length && fechada <= 100) fechada = 0;
+    // limite usado a mais que as compras é gasto recente ainda sem detalhe: fica na fatura aberta. A menos, é pagamento que ainda não apareceu: abate a fechada.
+    if (doBanco || fechada > contaAnt && soma(ant) > 0 && !doAt.length) fechada = Math.min(contaAnt, Math.max(0, total)); valor = total - fechada; certo = total === conta + contaAnt;
     // procura o conjunto de pagamentos que explica o valor do banco no centavo
     if (!fechada && compras - S(pagos) !== valor && cand.length <= 12) for (let m = 0; m < 1 << cand.length; m++) { const l = cand.filter((_, k) => m >> k & 1); if (compras - S(l) === valor) { pagos = l; certo = true; break; } }
     // limite que o banco não atualizou e que não fecha com as compras: vale a soma das compras
@@ -793,8 +797,8 @@ async function leBanco(item, grupo, k, hoje) {
   let nome = 'Banco', quando = '', velho = false;
   try { const x = await chama('/items/' + q(item), k); nome = x.connector?.name || nome; quando = x.lastUpdatedAt ? brt(x.lastUpdatedAt).slice(0, 16) : ''; velho = x.statusDetail?.creditCards?.isUpdated === false; } catch {}
   const out = []; for (const c of (await chama('/accounts?itemId=' + q(item), k)).results || []) {
-    const cartao = c.type === 'CREDIT', fat = {}; let rot = /pluggy|^Banco$/i.test(nome) && c.name ? String(c.name) : nome; if (cartao) rot += ' (cartao)';
-    if (cartao) try { for (const b of (await chama('/bills?accountId=' + q(c.id), k)).results || []) if (b.id && b.dueDate) fat[b.id] = diaP(b.dueDate).slice(0, 7); } catch {}
+    const cartao = c.type === 'CREDIT', fat = {}, totais = []; let rot = /pluggy|^Banco$/i.test(nome) && c.name ? String(c.name) : nome; if (cartao) rot += ' (cartao)';
+    if (cartao) try { for (const b of (await chama('/bills?accountId=' + q(c.id), k)).results || []) if (b.id && b.dueDate) { const f = fat[b.id] = diaP(b.dueDate).slice(0, 7); if (b.totalAmount != null) totais.push({ f, total: Math.round(+(b.totalAmount * 100).toFixed(4)) }); } } catch {}
     // no cartão, também as parcelas dos próximos 5 anos, um ano por vez
     const de = mesD(-2, 1), trechos = cartao ? [[de, mesD(12)], ...[1, 2, 3, 4].map(a => [soma1(mesD(12 * a)), mesD(12 * a + 12)])] : [[de, hoje]], its = [], vistos = new Set();
     for (const [i, [a, b]] of trechos.entries()) {
@@ -815,7 +819,7 @@ async function leBanco(item, grupo, k, hoje) {
     }
     const o = { conta: rot, grupo, tipo: String(c.type), itens: its }, cd = c.creditData || {}; if (quando) o.atualizado = quando;
     if (cartao) {
-      if (velho) o.velho = true; const us = c.balance ?? (cd.creditLimit != null && cd.availableCreditLimit != null ? cd.creditLimit - cd.availableCreditLimit : null); if (us != null) o.usado = Math.round(+(us * 100).toFixed(4));
+      if (velho) o.velho = true; const us = c.balance ?? (cd.creditLimit != null && cd.availableCreditLimit != null ? cd.creditLimit - cd.availableCreditLimit : null); if (totais.length) o.faturas = totais; if (us != null) o.usado = Math.round(+(us * 100).toFixed(4));
       if (cd.balanceDueDate) o.vence = +diaP(cd.balanceDueDate).slice(8, 10); if (cd.balanceCloseDate) o.fecha = +diaP(cd.balanceCloseDate).slice(8, 10); if (cd.creditLimit) o.limite = Math.round(cd.creditLimit * 100); o.final = String(c.number || '').match(/\d{4}$/)?.[0];
     }
     out.push(o);
@@ -1350,14 +1354,14 @@ function telaCart() {
   const emAberto = itens(H).filter(i => i.kind === 'fat' && i.id === id && !i.pago).reduce((q, i) => q + i.jaPago, 0), cat = Object.entries(g).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), uso = B ? B.usado : c.limite ? det.filter(i => !i.pago && (i.kind === 'emp' || i.rep === 'nao' || i.ym <= aberta)).reduce((s, i) => s + i.valor, 0) - emAberto : 0, up = c.limite ? Math.round(uso / c.limite * 100) : 0;
   const FC = { todas: ['Todas', () => 1], vista: ['À vista', i => !ehP(i)], parc: ['Parceladas', ehP] }, v = its.filter(FC[S.cf][1]), st = !fat ? 'Sem gastos' : fat.credito ? 'Com crédito' : fat.pago ? 'Paga' : ven < hoje() ? 'Atrasada' : hoje() < fec ? 'Aberta' : 'Fechada', n = diasEntre(hoje(), ven);
   main.innerHTML = topo(B ? atualiza(B, X) : `<button class="btn" data-a="extrato" data-v="${esc(id)}" data-k="ci">${ic('sobeArq')}Importar fatura</button><button class="btn p" data-a="compra" data-k="cn">${ic('mais')}Nova compra</button>`) +
-`<div class="ccs">${cs.map(([k, x], i) => { const a = x.banco ? espelho(x, x.banco).at : faturaDe(hoje(), x), q = itens(h0).find(y => y.key === k + '|f' + a); return `<button class="cc" style="--c:linear-gradient(135deg,${CORES[i % 6]})" data-a="selcard" data-v="${esc(k)}" data-k="cc${esc(k)}" aria-pressed="${k === id}"><span class="chip"></span><b>${esc(x.nome)}</b><small>Fatura de ${mesC(a)}</small><strong>${q?.credito ? '−' + brl(q.credito) : brl(q ? (q.pago ? q.compras : q.falta) : 0)}</strong></button>`; }).join('')}<button class="cc nv" data-a="novocard" data-k="ccn">${ic('mais')}Novo cartão</button></div>
-<section class="k3"><div class="card"><p class="sub">${liq == null ? 'Fatura de ' : liq < 0 ? 'Crédito em ' : 'A pagar em '}${mesC(f)}</p><div class="num">${neg(liq ?? T)}</div></div><div class="card"><p class="sub">Fatura de ${mesC(px)}</p><div class="num">${brl(tot(px))}</div></div><div class="card"><p class="sub">Parcelas futuras</p><div class="num">${brl(fut)}</div></div></section>
+`<div class="ccs">${cs.map(([k, x], i) => { const ex = x.banco && espelho(x, x.banco), a = ex ? ex.fechada ? ex.ant : ex.at : faturaDe(hoje(), x), q = itens(h0).find(y => y.key === k + '|f' + a); return `<button class="cc" style="--c:linear-gradient(135deg,${CORES[i % 6]})" data-a="selcard" data-v="${esc(k)}" data-k="cc${esc(k)}" aria-pressed="${k === id}"><span class="chip"></span><b>${esc(x.nome)}</b><small>Fatura de ${mesC(a)}</small><strong>${q?.credito ? '−' + brl(q.credito) : brl(q ? (q.pago ? q.compras : q.falta) : 0)}</strong></button>`; }).join('')}<button class="cc nv" data-a="novocard" data-k="ccn">${ic('mais')}Novo cartão</button></div>
+<section class="k3"><div class="card"><p class="sub">${liq == null ? 'Fatura de ' : liq < 0 ? 'Crédito em ' : 'A pagar em '}${mesC(f)}</p><div class="num">${neg(liq ?? T)}</div></div><div class="card"><p class="sub">Fatura de ${mesC(px)}</p><div class="num">${brl(B ? itens(H).find(i => i.key === id + '|f' + px)?.valor ?? tot(px) : tot(px))}</div></div><div class="card"><p class="sub">Parcelas futuras</p><div class="num">${brl(fut)}</div></div></section>
 <section class="card fats"><div class="row"><button class="ic" data-a="fatura" data-v="${iYm(ymI(f) - 1)}" data-k="fa" aria-label="Fatura anterior">${ic('esq')}</button><h2 class="sp" style="text-align:center">Fatura de ${mes(f)}</h2><button class="ic" data-a="fatura" data-v="${px}" data-k="fp" aria-label="Próxima fatura">${ic('dir')}</button></div><div class="mini big9">${win.map(k => `<button class="${k === f ? 'on' : k > aberta ? 'fu' : ''}" data-a="fatura" data-v="${k}" data-k="fm${k}" data-tip="${mesC(k)}|${brl(tot(k))}" aria-label="Fatura de ${mes(k)}, ${brl(tot(k))}"><i style="height:${Math.max(0, tot(k)) / mx * 74}%"></i><span>${M3[k.slice(5) - 1]}</span></button>`).join('')}</div></section>
 <section class="panel" style="margin-top:18px"><div class="tabs">${Object.entries(FC).map(([k, [t, fn]]) => `<button data-a="cfiltro" data-v="${k}" data-k="cf${k}" aria-pressed="${S.cf === k}">${t}<em>${its.filter(fn).length}</em></button>`).join('')}</div>
 <div class="split"><div class="list">${v.length ? v.map(i => `<div class="it"><button class="open" style="padding-left:8px" data-a="abrec" data-v="${esc(i.key)}" data-k="co${esc(i.key)}"><span class="cic">${icCat(i)}</span><span class="t"><b>${esc(i.desc)}</b><small>${dataBR(i.data).slice(0, 5)} · ${esc(i.cat)}</small></span>${i.parc ? `<span class="pill" style="display:block!important">${i.parc[0]} de ${i.parc[1]}</span>` : ''}<span class="vl ${i.valor < 0 ? 'in' : ''}">${i.valor < 0 ? '+ ' : ''}${brl(Math.abs(i.valor))}</span></button></div>`).join('') : `<div class="none"><b>Nenhuma compra</b></div>`}</div>
 <div class="det"><div class="hd"><span class="bigic">${ic('cartao')}</span><div><h2>${esc(c.nome)}</h2><p>Fechamento dia ${c.fecha} · vencimento dia ${c.vence}</p></div><span class="pill ${st === 'Atrasada' ? 'late' : ''}">${st}</span></div>
 <div class="hero" style="margin-bottom:18px"><strong style="font-size:clamp(34px,4.6vw,52px);line-height:1">${neg(liq ?? T)}</strong><div>${!fat || fat.pago && n >= 0 ? 'Vencimento' : fat.pago ? 'Venceu em' : n < 0 ? 'Venceu em' : n === 0 ? 'Vence hoje' : `Vence em ${n} dia${n > 1 ? 's' : ''}`}<b>${dataBR(ven)}</b></div></div>
-${P || B && fat?.pagos.length ? `<div class="pgs"><div><span class="sp">Compras</span><b>${brl(T)}</b></div>${fat.pagos.map(p => `<div><span class="sp">${p.resto ? (p.valor > 0 ? 'Outros abatimentos' : 'Outros encargos') : p.credito ? 'Crédito da fatura anterior' : p.ajuste ? 'Ajuste' : 'Pago em ' + dataBR(p.data).slice(0, 5)}</span><b>${p.valor < 0 ? '+' : '−'} ${brl(Math.abs(p.valor))}</b>${p.mao ? `<button data-a="delpg" data-v="${esc(id)}" data-e="${esc(p.id)}" aria-label="Excluir pagamento de ${brl(p.valor)}">${ic('x')}</button>` : ''}</div>`).join('')}</div>` : ''}${c.limite ? `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Limite usado</p><b>${up}%</b></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, up))}%"></i></div><p style="margin:7px 0 18px">${brl(Math.max(0, uso))} de ${brl(c.limite)}</p>` : ''}
+${P || B && fat?.pagos.length ? `<div class="pgs"><div><span class="sp">Compras</span><b>${brl(T)}</b></div>${fat.pagos.map(p => `<div><span class="sp">${p.resto ? (p.valor > 0 ? 'Outros abatimentos' : 'Ainda não detalhado pelo banco') : p.credito ? 'Crédito da fatura anterior' : p.ajuste ? 'Ajuste' : 'Pago em ' + dataBR(p.data).slice(0, 5)}</span><b>${p.valor < 0 ? '+' : '−'} ${brl(Math.abs(p.valor))}</b>${p.mao ? `<button data-a="delpg" data-v="${esc(id)}" data-e="${esc(p.id)}" aria-label="Excluir pagamento de ${brl(p.valor)}">${ic('x')}</button>` : ''}</div>`).join('')}</div>` : ''}${c.limite ? `<div class="row" style="justify-content:space-between;margin-bottom:7px"><p>Limite usado</p><b>${up}%</b></div><div class="bar"><i style="width:${Math.min(100, Math.max(0, up))}%"></i></div><p style="margin:7px 0 18px">${brl(Math.max(0, uso))} de ${brl(c.limite)}</p>` : ''}
 ${cat.length ? `<p style="margin-bottom:10px">Gastos por categoria</p><div class="cbars">${cat.slice(0, 6).map(([k, q]) => `<div><div class="row"><span class="sp">${esc(k)}</span><b>${brl(q)}</b></div><div class="bar"><i style="width:${q / cat[0][1] * 100}%"></i></div></div>`).join('')}</div>` : ''}
 <div class="acts">${fat && (!B || f === X.at) ? `<button class="btn w" data-a="conferir" data-v="${esc(id)}" data-k="cv">Ajustar valor</button>` : ''}${fat && !fat.credito && !B ? `<button class="btn g" data-a="pagafat" data-v="${esc(id)}" data-k="cp">${fat.pago ? 'Marcar como não paga' : 'Marcar como paga'}</button>${fat.pago ? '' : `<button class="btn g" data-a="pagoparte" data-v="${esc(id)}" data-k="cq">Pagamento parcial</button>`}` : ''}<button class="btn g" data-a="editcard" data-v="${esc(id)}" data-k="ce">${ic('lapis')}Editar cartão</button><button class="ic g" data-a="delcard" data-v="${esc(id)}" data-k="cx" aria-label="Excluir cartão">${ic('lixo')}</button></div></div></div></section>`;
 }

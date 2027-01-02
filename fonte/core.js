@@ -86,7 +86,7 @@ function montaBanco(o, conta) {
   for (const i of daConta) { const par = doCartao.filter(q => !usados.has(q.id) && q.valor === -i.valor && Math.abs(diasEntre(q.data, i.data)) <= 4).sort((a, b) => Math.abs(diasEntre(a.data, i.data)) - Math.abs(diasEntre(b.data, i.data)))[0]; if (par) usados.add(par.id); pags.push({ id: i.id, data: i.data, valor: -i.valor }); }
   for (const i of doCartao) if (!usados.has(i.id)) pags.push({ id: i.id, data: i.data, valor: i.valor });
   const quando = String(conta.atualizado || o.geradoEm || ''), b = { em: quando.slice(0, 10), hora: quando.slice(11, 16), usado: Number.isInteger(conta.usado) ? conta.usado : null, pags: pags.sort((x, y) => x.data < y.data ? -1 : 1) };
-  if (conta.velho) b.velho = true; if (conta.limite) b.limite = conta.limite;
+  if (conta.velho) b.velho = true; const fs = (conta.faturas || []).filter(x => /^\d{4}-\d\d$/.test(x?.f) && Number.isInteger(x.total)); if (fs.length) b.faturas = fs.map(x => ({ f: x.f, total: x.total })); if (conta.limite) b.limite = conta.limite;
   b.itens = its.filter(i => !ehPg(i)).map(i => ({ id: i.id, data: i.data, desc: String(i.desc || 'Sem descrição').replace(/\s+\d+\/\d+$/, '').slice(0, 80), valor: -i.valor, ...(i.n > 1 && i.k >= 1 && i.k <= i.n ? { k: i.k, n: i.n } : {}), ...(/^\d{4}-\d\d$/.test(i.f || '') ? { f: i.f } : {}), ...(i.s ? { s: i.s } : {}), ...(i.fut ? { fut: 1 } : {}) }));
   return b;
 }
@@ -105,14 +105,18 @@ function espelho(c, b) {
   const v0 = diaEm(ymI(ant), c.vence), emCobranca = v0 >= b.em, cand = b.pags.filter(p => p.data >= fechamento(ant, c)), S = l => l.reduce((s, p) => s + p.valor, 0);
   // pelas compras: o que foi pago depois do fechamento quita primeiro a fatura fechada
   // antes disso, os pagamentos feitos até o vencimento da retrasada são dela
-  const f2 = mais(ant, -1), v2 = diaEm(ymI(f2), c.vence); let falta2 = soma(f2), falta = soma(ant);
+  const f2 = mais(ant, -1), v2 = diaEm(ymI(f2), c.vence); const c2 = fechamento(f2, c), v3 = diaEm(ymI(f2) - 1, c.vence); let falta2 = soma(f2) - S(b.pags.filter(p => p.data < c2 && p.data > v3)), falta = soma(ant);
   for (const p of b.pags.filter(p => p.data < fechamento(ant, c) && p.data >= fechamento(f2, c))) if (p.data <= v2 && falta2 > 0 && p.valor <= falta2 + Math.max(100, soma(f2) * .02)) falta2 -= p.valor; else falta -= p.valor;
-  const doAnt = [], doAt = [];
+  const noFecho = falta, doAnt = [], doAt = [];
   for (const p of cand) if (p.data <= v0 && falta > 100 && p.valor <= falta + Math.max(100, soma(ant) * .02)) { falta -= p.valor; doAnt.push(p); } else doAt.push(p);
-  const conta = compras - S(doAt), contaAnt = emCobranca && !doAnt.length && !doAt.length ? Math.max(0, falta) : emCobranca && falta > 100 && !doAt.length ? falta : 0;
+  const conta = compras - S(doAt); let contaAnt = emCobranca && !doAnt.length && !doAt.length ? Math.max(0, falta) : emCobranca && falta > 100 && !doAt.length ? falta : 0;
+  // total da fatura fechada informado pelo banco: vale quando não é o mesmo que as compras já mostram
+  const bt = b.faturas?.find(x => x.f === ant)?.total, doBanco = emCobranca && bt != null && Math.abs(bt - noFecho) > 1 && Math.abs(bt - soma(ant)) > 1; if (doBanco) contaAnt = Math.max(0, bt - S(doAnt));
   const total = b.usado == null ? null : b.usado - futuras; let pagos = doAt, fechada = 0, valor = conta, certo = false;
   if (total != null) {
-    fechada = emCobranca ? Math.max(0, total - conta) : 0; if (fechada && !contaAnt && !doAt.length && fechada <= 100) fechada = 0; valor = total - fechada; certo = total === conta + contaAnt;
+    fechada = emCobranca ? Math.max(0, total - conta) : 0; if (fechada && !contaAnt && !doAt.length && fechada <= 100) fechada = 0;
+    // limite usado a mais que as compras é gasto recente ainda sem detalhe: fica na fatura aberta. A menos, é pagamento que ainda não apareceu: abate a fechada.
+    if (doBanco || fechada > contaAnt && soma(ant) > 0 && !doAt.length) fechada = Math.min(contaAnt, Math.max(0, total)); valor = total - fechada; certo = total === conta + contaAnt;
     // procura o conjunto de pagamentos que explica o valor do banco no centavo
     if (!fechada && compras - S(pagos) !== valor && cand.length <= 12) for (let m = 0; m < 1 << cand.length; m++) { const l = cand.filter((_, k) => m >> k & 1); if (compras - S(l) === valor) { pagos = l; certo = true; break; } }
     // limite que o banco não atualizou e que não fecha com as compras: vale a soma das compras

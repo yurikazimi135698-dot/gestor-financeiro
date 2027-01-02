@@ -285,8 +285,8 @@ async function leBanco(item, grupo, k, hoje) {
   let nome = 'Banco', quando = '', velho = false;
   try { const x = await chama('/items/' + q(item), k); nome = x.connector?.name || nome; quando = x.lastUpdatedAt ? brt(x.lastUpdatedAt).slice(0, 16) : ''; velho = x.statusDetail?.creditCards?.isUpdated === false; } catch {}
   const out = []; for (const c of (await chama('/accounts?itemId=' + q(item), k)).results || []) {
-    const cartao = c.type === 'CREDIT', fat = {}; let rot = /pluggy|^Banco$/i.test(nome) && c.name ? String(c.name) : nome; if (cartao) rot += ' (cartao)';
-    if (cartao) try { for (const b of (await chama('/bills?accountId=' + q(c.id), k)).results || []) if (b.id && b.dueDate) fat[b.id] = diaP(b.dueDate).slice(0, 7); } catch {}
+    const cartao = c.type === 'CREDIT', fat = {}, totais = []; let rot = /pluggy|^Banco$/i.test(nome) && c.name ? String(c.name) : nome; if (cartao) rot += ' (cartao)';
+    if (cartao) try { for (const b of (await chama('/bills?accountId=' + q(c.id), k)).results || []) if (b.id && b.dueDate) { const f = fat[b.id] = diaP(b.dueDate).slice(0, 7); if (b.totalAmount != null) totais.push({ f, total: Math.round(+(b.totalAmount * 100).toFixed(4)) }); } } catch {}
     // no cartão, também as parcelas dos próximos 5 anos, um ano por vez
     const de = mesD(-2, 1), trechos = cartao ? [[de, mesD(12)], ...[1, 2, 3, 4].map(a => [soma1(mesD(12 * a)), mesD(12 * a + 12)])] : [[de, hoje]], its = [], vistos = new Set();
     for (const [i, [a, b]] of trechos.entries()) {
@@ -307,7 +307,7 @@ async function leBanco(item, grupo, k, hoje) {
     }
     const o = { conta: rot, grupo, tipo: String(c.type), itens: its }, cd = c.creditData || {}; if (quando) o.atualizado = quando;
     if (cartao) {
-      if (velho) o.velho = true; const us = c.balance ?? (cd.creditLimit != null && cd.availableCreditLimit != null ? cd.creditLimit - cd.availableCreditLimit : null); if (us != null) o.usado = Math.round(+(us * 100).toFixed(4));
+      if (velho) o.velho = true; const us = c.balance ?? (cd.creditLimit != null && cd.availableCreditLimit != null ? cd.creditLimit - cd.availableCreditLimit : null); if (totais.length) o.faturas = totais; if (us != null) o.usado = Math.round(+(us * 100).toFixed(4));
       if (cd.balanceDueDate) o.vence = +diaP(cd.balanceDueDate).slice(8, 10); if (cd.balanceCloseDate) o.fecha = +diaP(cd.balanceCloseDate).slice(8, 10); if (cd.creditLimit) o.limite = Math.round(cd.creditLimit * 100); o.final = String(c.number || '').match(/\d{4}$/)?.[0];
     }
     out.push(o);
