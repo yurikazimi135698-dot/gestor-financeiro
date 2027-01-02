@@ -1,17 +1,19 @@
 // Versão independente: a fonte dos dados é dados-gestor.json, em uma pasta do computador.
+// Cada usuário tem a própria pasta em usuarios/<id>, com dados, backups e extratos. A lista fica em usuarios.json.
 // O navegador guarda só uma cópia, usada se a gravação no arquivo falhar.
 {
 const K = 'gestor-financeiro:', COLS = ['lancamentos', 'emprestimos', 'ajustes'], ARQ = 'dados-gestor.json', ouve = {}, el = id => document.getElementById(id);
 const ls = { get: k => { try { return localStorage.getItem(K + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(K + k, v); } catch {} } };
-let dados = null, pasta = null, visto = 0, hojeCopia = '', soNavegador = false, solta, fila = null, denovo = false;
+// `raiz`: pasta do gestor; `pasta`: pasta do usuário que entrou; `pre`: prefixo da cópia deste usuário no navegador
+let raiz = null, usuario = null, lista = [], pre = '', dados = null, pasta = null, visto = 0, hojeCopia = '', soNavegador = false, solta, fila = null, denovo = false;
 const pronto = new Promise(r => solta = r);
 const obj = x => x && typeof x === 'object' && !Array.isArray(x);
 const valido = o => obj(o) && o.app === 'gestor-financeiro' && COLS.every(c => obj(o[c]) || (c === 'ajustes' && !o[c]));
 const completa = o => ({ ...o, ajustes: obj(o.ajustes) ? o.ajustes : {} });
 const vazio = o => COLS.every(c => !Object.keys(o[c] || {}).length);
 const corpo = o => JSON.stringify(COLS.map(c => o[c] || {}));
-const local = () => { const o = { app: 'gestor-financeiro', versao: 1 }; for (const c of COLS) { try { o[c] = JSON.parse(ls.get(c)); } catch {} if (!obj(o[c])) o[c] = {}; } return o; };
-const espelha = () => COLS.forEach(c => ls.set(c, JSON.stringify(dados[c])));
+const local = () => { const o = { app: 'gestor-financeiro', versao: 1 }; for (const c of COLS) { try { o[c] = JSON.parse(ls.get(pre + c)); } catch {} if (!obj(o[c])) o[c] = {}; } return o; };
+const espelha = () => COLS.forEach(c => ls.set(pre + c, JSON.stringify(dados[c])));
 const emite = c => ouve[c]?.({ docs: Object.entries(dados[c]).map(([id, d]) => ({ id, data: () => d })), metadata: { fromCache: false } });
 const texto = o => JSON.stringify({ app: 'gestor-financeiro', versao: 1, salvoEm: new Date().toISOString(), lancamentos: o.lancamentos, emprestimos: o.emprestimos, ajustes: o.ajustes || {} }, null, 1);
 const carimbo = () => hojeStr() + '-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '');
@@ -31,14 +33,14 @@ async function gravaJa() {
   else if (a && hojeCopia !== hojeStr()) { const n = `backup-${hojeStr()}.json`, b = await pasta.getDirectoryHandle('backups', { create: true }); let tem = true; try { await b.getFileHandle(n); } catch { tem = false; } if (!tem) await copia(n, a.txt); }
   hojeCopia = hojeStr();
   const enviado = corpo(dados), h = await escreve(pasta, ARQ, texto(dados)); visto = (await h.getFile()).lastModified;
-  if (corpo(dados) === enviado) ls.set('pendente', '');
+  if (corpo(dados) === enviado) ls.set(pre + 'pendente', '');
   rodape(true);
 }
 // uma gravação por vez; mudanças feitas no meio entram na seguinte
 function grava() {
-  ls.set('pendente', '1'); espelha(); if (soNavegador) return Promise.resolve();
+  ls.set(pre + 'pendente', '1'); espelha(); if (soNavegador) return Promise.resolve();
   if (fila) { denovo = true; return fila; }
-  return fila = (async () => { try { do { denovo = false; await gravaJa(); } while (denovo); } catch (e) { rodape(false); if (e.name === 'NotAllowedError' || e.name === 'NotFoundError') setTimeout(() => porta(e.name === 'NotFoundError' ? 'sumiu' : 'abrir'), 50); throw e; } finally { fila = null; } })();
+  return fila = (async () => { try { do { denovo = false; await gravaJa(); } while (denovo); } catch (e) { rodape(false); if (e.name === 'NotAllowedError' || e.name === 'NotFoundError') setTimeout(() => e.name === 'NotFoundError' ? porta('sumiu') : telaLogin(), 50); throw e; } finally { fila = null; } })();
 }
 const db = {
   doc: p => { const [c, id] = p.split('/'); return { set: d => { dados[c][id] = d; return grava(); }, delete: () => { delete dados[c][id]; return grava(); } }; },
@@ -48,27 +50,26 @@ const baixa = (nome, txt, tipo) => { const a = document.createElement('a'); a.hr
 window.claude = { use: async n => n === 'db' ? pronto.then(() => db) : n === 'downloads' ? { save: async x => baixa(x.filename, x.data, 'text/csv;charset=utf-8') } : null };
 
 function rodape(ok) {
-  el('onde').textContent = soNavegador ? 'Dados gravados somente neste navegador' : ok ? `Pasta ${pasta.name} · gravado às ${new Date().toTimeString().slice(0, 5)}` : `Falha ao gravar na pasta ${pasta.name}. Alterações mantidas neste navegador até a próxima gravação.`;
+  el('onde').textContent = soNavegador ? 'Dados gravados somente neste navegador' : ok ? `Pasta ${raiz.name} · ${usuario.nome} · gravado às ${new Date().toTimeString().slice(0, 5)}` : `Falha ao gravar na pasta ${raiz.name}. Alterações mantidas neste navegador até a próxima gravação.`;
   el('onde').style.color = ok && !soNavegador ? '' : 'var(--red)';
 }
 
 /* carrega a pasta: o arquivo manda, a não ser que haja mudança que não chegou nele */
-async function carrega(novaPasta) {
+async function carrega() {
   const a = await leArq(), l = dados || local();
   if (a && !a.o) { const e = new Error('ilegivel'); e.name = 'Ilegivel'; throw e; }
   if (a) {
     visto = a.quando;
-    const difere = corpo(a.o) !== corpo(l) && !vazio(l);
-    if (ls.get('pendente') && difere && !novaPasta) { await copia(`conflito-${carimbo()}.json`, a.txt); visto = a.quando; dados = l; await gravaJa(); }
-    else { if (difere && novaPasta) await copia(`deste-navegador-${carimbo()}.json`, texto(l)); dados = { ...a.o }; ls.set('pendente', ''); }
+    if (ls.get(pre + 'pendente') && corpo(a.o) !== corpo(l) && !vazio(l)) { await copia(`conflito-${carimbo()}.json`, a.txt); dados = l; await gravaJa(); }
+    else { dados = { ...a.o }; ls.set(pre + 'pendente', ''); }
   } else { dados = l; await gravaJa(); }
   espelha(); rodape(true); abre();
 }
-function abre() { document.body.classList.remove('fechado'); el('porta').innerHTML = ''; solta(); COLS.forEach(emite); mostraVersao(); if (pasta) { procura(); novidade(); leBancos(); } }
+function abre() { document.body.classList.remove('fechado'); el('porta').innerHTML = ''; chip(); solta(); COLS.forEach(emite); mostraVersao(); if (pasta) { procura(); novidade(); leBancos(); } }
 
 const TXT = {
   nova: ['Pasta dos dados', '', 'Escolher pasta', ''],
-  abrir: ['Gestor financeiro', '', 'Abrir dados', 'Escolher outra pasta'],
+  abrir: ['Gestor financeiro', '', 'Abrir', 'Escolher outra pasta'],
   sumiu: ['Pasta não encontrada', 'Selecione a pasta com o arquivo ' + ARQ, 'Escolher pasta', ''],
   sem: ['Navegador sem suporte', 'Gravação em pasta disponível no Chrome e no Edge', '', 'Usar somente neste navegador'],
 };
@@ -79,30 +80,123 @@ function porta(t, erro = '') {
   if (b) el('p1').onclick = t === 'abrir' ? reabre : escolhe;
   if (s) el('p2').onclick = t === 'sem' ? () => { soNavegador = true; dados = local(); rodape(true); abre(); } : escolhe;
 }
-const falha = e => e.name === 'Ilegivel' ? `Arquivo ${ARQ} danificado. Nenhuma alteração feita. Cópias disponíveis na pasta "backups".` : e.name === 'NotAllowedError' ? 'Permissão de gravação negada.' : 'Pasta indisponível para gravação. Selecione outra pasta.';
+const falha = e => e.name === 'Usuarios' ? `Arquivo ${UARQ} danificado. Nenhuma alteração feita.` : e.name === 'Ilegivel' ? `Arquivo ${ARQ} danificado. Nenhuma alteração feita. Cópias disponíveis na pasta "backups".` : e.name === 'NotAllowedError' ? 'Permissão de gravação negada.' : 'Pasta indisponível para gravação. Selecione outra pasta.';
 async function escolhe() {
   let d; try { d = await showDirectoryPicker({ id: 'gestor', mode: 'readwrite', startIn: 'documents' }); } catch (e) { if (e.name !== 'AbortError' && el('perr')) el('perr').textContent = falha(e); return; }
-  const antes = [pasta, visto, hojeCopia];
   try {
     if (await d.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Object.assign(new Error(), { name: 'NotAllowedError' });
-    const mesma = pasta && await pasta.isSameEntry(d).catch(() => false); if (fila) await fila.catch(() => {});
-    pasta = d; hojeCopia = ''; await carrega(!mesma); idb('readwrite', s => s.put(d, 'pasta')).catch(() => {});
-  } catch (e) { [pasta, visto, hojeCopia] = antes; if (el('perr')) el('perr').textContent = falha(e); else alert(falha(e)); }
+    if (fila) await fila.catch(() => {}); await idb('readwrite', s => s.put(d, 'pasta')).catch(() => {});
+    if (usuario) { sai(); return; } raiz = d; await entra();
+  } catch (e) { const m = falha(e); if (el('perr')) el('perr').textContent = m; else alert(m); }
 }
-async function reabre() {
-  try { if (await pasta.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Object.assign(new Error(), { name: 'NotAllowedError' }); await carrega(); }
-  catch (e) { e.name === 'NotFoundError' ? porta('sumiu') : el('perr').textContent = falha(e); }
+async function permite() { if (await raiz.queryPermission({ mode: 'readwrite' }) !== 'granted' && await raiz.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Object.assign(new Error(), { name: 'NotAllowedError' }); }
+async function reabre() { try { await permite(); await entra(); } catch (e) { e.name === 'NotFoundError' ? porta('sumiu') : el('perr').textContent = falha(e); } }
+
+/* ---------- usuários ---------- */
+const UARQ = 'usuarios.json', CORU = ['#5b4be6', '#0c7a8e', '#c2487f', '#b0560f', '#2d8a62', '#3b3f5c'], ss = { get: k => { try { return sessionStorage.getItem(K + k); } catch { return null; } }, set: (k, v) => { try { v ? sessionStorage.setItem(K + k, v) : sessionStorage.removeItem(K + k); } catch {} } };
+const idOk = x => /^u-[a-z0-9-]{1,40}$/.test(x), limpo = x => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 30), seg = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const guardaLista = () => ls.set('usuarios', JSON.stringify(lista.map(u => ({ id: u.id, nome: u.nome, cor: u.cor, senha: !!u.senha }))));
+async function leUsuarios() {
+  let txt = null; try { txt = await (await (await raiz.getFileHandle(UARQ)).getFile()).text(); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+  let l = null; if (txt != null) { try { l = JSON.parse(txt).usuarios; } catch {} if (!Array.isArray(l)) { const e = new Error('usuarios'); e.name = 'Usuarios'; throw e; } }
+  else { l = []; try { for await (const [n, h] of (await raiz.getDirectoryHandle('usuarios')).entries()) if (h.kind === 'directory' && idOk(n)) l.push({ id: n, nome: n.slice(2) }); } catch (e) { if (e.name !== 'NotFoundError') throw e; } }
+  lista = l.filter(u => obj(u) && idOk(u.id) && !u.excluido).map((u, i) => ({ ...u, nome: limpo(u.nome) || u.id.slice(2), cor: CORU.includes(u.cor) ? u.cor : CORU[i % 6] })); guardaLista(); return lista;
+}
+// sempre relê antes de gravar, para não apagar quem foi criado em outra aba
+async function mudaUsuarios(f) { await leUsuarios(); const l = f([...lista]); await escreve(raiz, UARQ, JSON.stringify({ app: 'gestor-financeiro', versao: 1, usuarios: l }, null, 1)); await leUsuarios(); }
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+async function resumo(senha, sal, n) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha.normalize('NFC')), 'PBKDF2', false, ['deriveBits']); return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(sal), iterations: n }, k, 256)); }
+async function novaSenha(x) { if (!x) return {}; const sal = hex(crypto.getRandomValues(new Uint8Array(16))), n = 210000; return { senha: { sal, n, r: await resumo(x, sal, n) } }; }
+const confereSenha = async (u, x) => !u.senha || await resumo(x, u.senha.sal, u.senha.n) === u.senha.r;
+// dados de antes de existirem usuários: o arquivo na raiz ou o que ficou só no navegador
+async function antigos() {
+  const p0 = pasta; let a = null; pasta = raiz; try { a = await leArq(); } finally { pasta = p0; }
+  if (a && !a.o) { const e = new Error('ilegivel'); e.name = 'Ilegivel'; throw e; }
+  const l = local(); if (!vazio(l) && (!a || ls.get('pendente'))) return { o: l, txt: a?.txt }; return a && !vazio(a.o) ? a : null;
+}
+async function cria(nome, senha, leg) {
+  const base = 'u-' + (nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'usuario'), dir = await raiz.getDirectoryHandle('usuarios', { create: true });
+  let id = base; for (let k = 2; ; k++) { let tem = true; try { await dir.getDirectoryHandle(id); } catch (e) { if (e.name !== 'NotFoundError') throw e; tem = false; } if (!tem) break; id = base + '-' + k; }
+  const u = { id, nome, cor: CORU[lista.length % 6], criado: hojeStr(), ...await novaSenha(senha), ...(leg ? { legado: true } : {}) }, d = await dir.getDirectoryHandle(id, { create: true });
+  if (leg) {
+    const h = await escreve(d, ARQ, texto(leg.o)), lido = JSON.parse(await (await h.getFile()).text()); if (corpo(lido) !== corpo(leg.o)) throw new Error('copia');
+    try { const t = await (await (await (await raiz.getDirectoryHandle('extratos')).getFileHandle('bancos.json')).getFile()).text(); await escreve(await d.getDirectoryHandle('extratos', { create: true }), 'bancos.json', t); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+  }
+  await mudaUsuarios(l => [...l.filter(x => x.id !== id), u]);
+  if (leg) {
+    // o arquivo antigo sai da raiz só depois de copiado e conferido, e fica guardado em backups
+    if (leg.txt) try { const t = leg.txt, b = await escreve(await raiz.getDirectoryHandle('backups', { create: true }), `antes-dos-usuarios-${carimbo()}.json`, t); if (await (await b.getFile()).text() === t) { await raiz.removeEntry(ARQ); await (await raiz.getDirectoryHandle('extratos')).removeEntry('bancos.json'); } } catch {}
+    for (const c of [...COLS, 'pendente']) try { localStorage.removeItem(K + c); } catch {}
+  }
+  return u;
+}
+async function entra() {
+  await leUsuarios(); if (!lista.length) return telaNovo(await antigos());
+  const u = lista.find(x => x.id === ss.get('usuario')) || (lista.length === 1 && !lista[0].senha && !ss.get('saiu') ? lista[0] : null);
+  return u ? abreUsuario(u) : telaLogin();
+}
+let aberto = '';
+async function abreUsuario(u) {
+  // trocar de usuário sempre recarrega a página: nada de um fica na memória do outro
+  if (aberto && aberto !== u.id) { ss.set('usuario', u.id); ss.set('saiu', ''); location.reload(); return; }
+  usuario = u; pre = 'u:' + u.id + ':'; dados = null; visto = 0; hojeCopia = '';
+  pasta = await (await raiz.getDirectoryHandle('usuarios', { create: true })).getDirectoryHandle(u.id, { create: true });
+  try { await carrega(); } catch (e) { usuario = pasta = null; pre = ''; throw e; } aberto = u.id; ss.set('usuario', u.id); ss.set('saiu', ''); document.title = `Gestor financeiro · ${u.nome}`;
+}
+async function sai() { if (fila) await fila.catch(() => {}); ss.set('usuario', ''); ss.set('saiu', '1'); location.reload(); }
+const ava = (u, t = '') => `<i class="ava ${t}" style="background:${seg(u.cor)}">${seg([...u.nome][0].toUpperCase())}</i>`, erroU = m => { if (el('perr')) el('perr').textContent = m; };
+const caixa = h => { document.body.classList.add('fechado'); el('porta').innerHTML = `<section class="login">${h}</section>`; };
+function telaLogin(id) {
+  if (!lista.length) try { lista = JSON.parse(ls.get('usuarios')) || []; } catch {} if (!lista.length) return porta('abrir');
+  const s = lista.find(u => u.id === id);
+  caixa(s ? `<form novalidate>${ava(s, 'g')}<h1>${seg(s.nome)}</h1><label>Senha<input class="fld" type="password" id="us" autocomplete="current-password"></label><p id="perr" role="alert"></p><button class="btn p">Entrar</button><button type="button" class="btn" id="uv">Voltar</button></form>`
+    : `<h1>Entrar</h1><div class="us">${lista.map(u => `<button data-u="${seg(u.id)}">${ava(u, 'g')}<b>${seg(u.nome)}</b></button>`).join('')}<button id="un"><i class="ava g nv">+</i><b>Novo usuário</b></button></div><p id="perr" role="alert"></p><button class="btn g" id="up">Escolher outra pasta</button>`);
+  if (s) {
+    el('us').focus(); el('uv').onclick = () => telaLogin(); let indo = false;
+    el('porta').querySelector('form').onsubmit = async e => { e.preventDefault(); if (indo) return; indo = true; erroU(''); try { await permite(); await leUsuarios(); const u = lista.find(x => x.id === s.id); if (!u) return telaLogin(); if (!await confereSenha(u, el('us').value)) { await new Promise(k => setTimeout(k, 700)); erroU('Senha incorreta.'); el('us').select(); return; } await abreUsuario(u); } catch (x) { x.name === 'NotFoundError' ? porta('sumiu') : erroU(falha(x)); } finally { indo = false; } };
+    return;
+  }
+  el('porta').querySelector('.us').onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return; erroU('');
+    try { await permite(); await leUsuarios(); if (b.id === 'un') return telaNovo(lista.length ? null : await antigos()); const u = lista.find(x => x.id === b.dataset.u); if (!u) return lista.length ? telaLogin() : telaNovo(await antigos()); if (u.senha) return telaLogin(u.id); await abreUsuario(u); } catch (x) { x.name === 'NotFoundError' ? porta('sumiu') : erroU(falha(x)); }
+  };
+  el('up').onclick = escolhe;
+}
+const erroNome = (n, menos) => !n ? 'Informe o nome.' : lista.some(u => u.id !== menos && u.nome.toLowerCase() === n.toLowerCase()) ? 'Nome já cadastrado.' : '', erroSenha = (a, b) => a && a.length < 4 ? 'Senha: mínimo de 4 caracteres.' : a !== b ? 'Senhas diferentes.' : '';
+function telaNovo(leg) {
+  const q = leg && [[Object.keys(leg.o.lancamentos || {}).length, 'lançamento'], [Object.keys(leg.o.emprestimos || {}).length, 'empréstimo'], [Object.keys(leg.o.ajustes || {}).filter(k => k.startsWith('cartao-')).length, 'cartão']].filter(x => x[0]).map(([n, t]) => `${n} ${n > 1 ? t === 'cartão' ? 'cartões' : t + 's' : t}`).join(', ');
+  caixa(`<form novalidate><h1>Novo usuário</h1><label>Nome<input class="fld" id="uo" maxlength="30" autocomplete="off"></label><label>Senha (opcional)<input class="fld" type="password" id="us" autocomplete="new-password"></label><label>Repetir senha<input class="fld" type="password" id="us2" autocomplete="new-password"></label>${leg ? `<label class="junta"><input type="checkbox" id="ul" checked><span>Usar dados existentes<small>${seg(q || 'Configurações')}</small></span></label>` : ''}<p id="perr" role="alert"></p><button class="btn p">Criar usuário</button>${lista.length ? '<button type="button" class="btn" id="uv">Voltar</button>' : ''}</form>`);
+  el('uo').focus(); if (el('uv')) el('uv').onclick = () => telaLogin(); let indo = false;
+  el('porta').querySelector('form').onsubmit = async e => {
+    e.preventDefault(); if (indo) return; const n = limpo(el('uo').value), a = el('us').value, m = erroNome(n) || erroSenha(a, el('us2').value); erroU(m); if (m) return; indo = true;
+    try { await permite(); await leUsuarios(); const d = erroNome(n); if (d) return erroU(d); const u = await cria(n, a, leg && el('ul').checked ? leg : null); await abreUsuario(lista.find(x => x.id === u.id)); } catch (x) { erroU(falha(x)); } finally { indo = false; }
+  };
+}
+// botão do usuário no topo
+function chip() {
+  if (!usuario) return; let b = el('eu'); if (!b) { b = document.createElement('button'); b.id = 'eu'; b.onclick = telaConta; document.querySelector('header').append(b); }
+  b.innerHTML = `${ava(usuario)}<span>${seg(usuario.nome)}</span>`; b.setAttribute('aria-label', `Usuário ${usuario.nome}`);
+}
+function telaConta() {
+  let d = el('dlgu'); if (!d) { d = document.createElement('dialog'); d.id = 'dlgu'; d.setAttribute('aria-label', 'Usuário'); document.body.append(d); } const u = lista.find(x => x.id === usuario.id) || usuario;
+  d.innerHTML = `<form novalidate><div class="hd"><h2>Usuário</h2><button type="button" class="ic" id="dx" aria-label="Fechar">×</button></div><button type="button" class="btn" id="dt2">Trocar usuário</button><label>Nome<input class="fld" id="dn" maxlength="30" autocomplete="off" value="${seg(u.nome)}"></label>${u.senha ? '<label>Senha atual<input class="fld" type="password" id="d0" autocomplete="current-password"></label>' : ''}<div class="c2"><label>Nova senha<input class="fld" type="password" id="d1" autocomplete="new-password"></label><label>Repetir senha<input class="fld" type="password" id="d2" autocomplete="new-password"></label></div>${u.senha ? '<label class="junta"><input type="checkbox" id="dr"><span>Remover senha</span></label>' : ''}<p class="est warn2" id="de" role="alert"></p><div class="ft"><button type="button" class="btn" id="dd">Excluir usuário</button><button class="btn p">Salvar</button></div></form>`;
+  if (!d.open) d.showModal(); const er = m => el('de').textContent = m, atual = async () => !u.senha || await confereSenha(u, el('d0').value); el('dx').onclick = () => d.close(); el('dt2').onclick = sai;
+  d.querySelector('form').onsubmit = async e => {
+    e.preventDefault(); const n = limpo(el('dn').value), a = el('d1').value, tira = el('dr')?.checked, m = erroNome(n, u.id) || erroSenha(a, el('d2').value); er(m); if (m) return;
+    try { if ((a || tira) && !await atual()) return er('Senha atual incorreta.'); const sn = a ? await novaSenha(a) : tira ? { senha: undefined } : {}; await mudaUsuarios(l => l.map(x => x.id === u.id ? { ...x, nome: n, ...sn } : x)); usuario = lista.find(x => x.id === u.id); chip(); rodape(true); document.title = `Gestor financeiro · ${n}`; d.close(); } catch (x) { er(falha(x)); }
+  };
+  el('dd').onclick = async () => { try { if (!await atual()) return er('Senha atual incorreta.'); if (!confirm(`Excluir o usuário ${u.nome}? Os arquivos ficam guardados em usuarios\\${u.id}.`)) return; await mudaUsuarios(l => l.filter(x => x.id !== u.id)); sai(); } catch (x) { er(falha(x)); } };
 }
 // outra aba ou outro computador (pasta sincronizada) gravou: relê ao voltar para a página
 // movimentações trazidas pelo "Sincronizar Bancos.bat"
 let bancoVisto = 0;
 async function leBancos() { try { const f = await (await (await pasta.getDirectoryHandle('extratos')).getFileHandle('bancos.json')).getFile(); if (f.lastModified === bancoVisto) return; const o = JSON.parse(await f.text()); bancoVisto = f.lastModified; if (o?.formato === 1) dispatchEvent(new CustomEvent('bancos', { detail: o })); } catch {} }
 addEventListener('focus', () => { if (pasta && dados && !document.body.classList.contains('fechado')) leBancos(); });
-addEventListener('focus', async () => { if (!pasta || !dados || fila || ls.get('pendente') || document.body.classList.contains('fechado')) return; try { const a = await leArq(); if (a?.o && a.quando !== visto && !fila) { visto = a.quando; dados = { ...a.o }; espelha(); COLS.forEach(emite); } } catch {} });
+addEventListener('focus', async () => { if (!pasta || !dados || fila || ls.get(pre + 'pendente') || document.body.classList.contains('fechado')) return; try { const a = await leArq(); if (a?.o && a.quando !== visto && !fila) { visto = a.quando; dados = { ...a.o }; espelha(); COLS.forEach(emite); } } catch {} });
 addEventListener('beforeunload', e => { if (fila) e.preventDefault(); });
 
 el('tp').onclick = () => typeof showDirectoryPicker === 'function' ? escolhe() : alert('Gravação em pasta disponível no Chrome e no Edge.');
-el('bk').onclick = () => dados && baixa('backup-gestor-' + hojeStr() + '.json', texto(dados), 'application/json');
+el('bk').onclick = () => dados && baixa('backup-gestor-' + (usuario ? usuario.id.slice(2) + '-' : '') + hojeStr() + '.json', texto(dados), 'application/json');
 el('rs').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || !dados) return;
   let o; try { o = JSON.parse(await f.text()); } catch {}
@@ -123,23 +217,23 @@ async function troca(html, versao) {
   if (fila) await fila;
   await copia(`antes-da-versao-${versao}-${carimbo()}.json`, texto(dados));
   const meu = decodeURIComponent(location.pathname.split('/').pop()); let nome = 'Gestor Financeiro.html', velho = null;
-  for (const n of [meu, nome]) { try { const t = await (await (await pasta.getFileHandle(n)).getFile()).text(); if (versaoDe(t)) { nome = n; velho = t; break; } } catch {} }
-  if (velho) await escreve(await pasta.getDirectoryHandle('versoes-anteriores', { create: true }), `Gestor Financeiro ${versaoDe(velho)}.html`, velho);
-  const h = await escreve(pasta, nome, html);
-  if (await sha(await (await h.getFile()).text()) !== await sha(html)) { if (velho) await escreve(pasta, nome, velho); throw new Error('gravação não concluída, versão atual mantida'); }
-  await escreve(pasta, 'versao.txt', versao + '\n');
+  for (const n of [meu, nome]) { try { const t = await (await (await raiz.getFileHandle(n)).getFile()).text(); if (versaoDe(t)) { nome = n; velho = t; break; } } catch {} }
+  if (velho) await escreve(await raiz.getDirectoryHandle('versoes-anteriores', { create: true }), `Gestor Financeiro ${versaoDe(velho)}.html`, velho);
+  const h = await escreve(raiz, nome, html);
+  if (await sha(await (await h.getFile()).text()) !== await sha(html)) { if (velho) await escreve(raiz, nome, velho); throw new Error('gravação não concluída, versão atual mantida'); }
+  await escreve(raiz, 'versao.txt', versao + '\n');
   ls.set('atualizada', versao); location.reload();
 }
 function procura() {
-  const antes = ls.get('versao'), voltou = ls.get('atualizada'); ls.set('versao', VERSAO); ls.set('atualizada', '');
-  if (voltou && voltou !== VERSAO) aviso(`Versão ${voltou} disponível em ${pasta.name}\\Gestor Financeiro.html`);
+  const antes = ls.get(pre + 'versao'), voltou = ls.get('atualizada'); ls.set(pre + 'versao', VERSAO); if (antes && antes !== VERSAO) copia(`antes-da-versao-${VERSAO}.json`, texto(dados)).catch(() => {}); ls.set('atualizada', '');
+  if (voltou && voltou !== VERSAO) aviso(`Versão ${voltou} disponível em ${raiz.name}\\Gestor Financeiro.html`);
   else if (antes && antes !== VERSAO) (aviso(`Versão ${VERSAO} instalada`), setTimeout(() => { if (el('upd').textContent === `Versão ${VERSAO} instalada`) aviso(''); }, 6000));
 }
 async function anterior() {
-  try { const d = await pasta.getDirectoryHandle('versoes-anteriores'); let m = null; for await (const [n, h] of d.entries()) { const v = n.match(/(\d+\.\d+\.\d+)\.html$/)?.[1]; if (v && maisNova(VERSAO, v) && (!m || maisNova(v, m.v))) m = { v, h }; } return m; } catch { return null; }
+  try { const d = await raiz.getDirectoryHandle('versoes-anteriores'); let m = null; for await (const [n, h] of d.entries()) { const v = n.match(/(\d+\.\d+\.\d+)\.html$/)?.[1]; if (v && maisNova(VERSAO, v) && !maisNova('2.0.0', v) && (!m || maisNova(v, m.v))) m = { v, h }; } return m; } catch { return null; }
 }
 async function mostraVersao() {
-  el('ver').textContent = 'Versão ' + VERSAO; const a = pasta && await anterior(); el('volta').hidden = !a; if (!a) return;
+  el('ver').textContent = 'Versão ' + VERSAO; const a = raiz && await anterior(); el('volta').hidden = !a; if (!a) return;
   el('volta').textContent = 'Voltar à versão ' + a.v;
   el('volta').onclick = async () => { if (!confirm(`Voltar à versão ${a.v}?`)) return; try { const t = await (await a.h.getFile()).text(); if (versaoDe(t) !== a.v) throw new Error('arquivo danificado'); await troca(t, a.v); } catch (e) { aviso(`Falha ao voltar de versão: ${e.message}.`, [['Fechar', () => aviso('')]]); } };
 }
@@ -156,9 +250,9 @@ let depois = ''; setInterval(novidade, 3 * 36e5);
 (async () => {
   document.body.classList.add('fechado');
   if (typeof showDirectoryPicker !== 'function') return porta('sem');
-  try { pasta = await idb('readonly', s => s.get('pasta')); } catch {}
-  if (!pasta) return porta('nova');
-  try { if (await pasta.queryPermission({ mode: 'readwrite' }) === 'granted') return await carrega(); } catch (e) { return porta(e.name === 'NotFoundError' ? 'sumiu' : 'abrir', e.name === 'Ilegivel' ? falha(e) : ''); }
-  porta('abrir');
+  try { raiz = await idb('readonly', s => s.get('pasta')); } catch {}
+  if (!raiz) return porta('nova');
+  try { if (await raiz.queryPermission({ mode: 'readwrite' }) === 'granted') return await entra(); } catch (e) { porta(e.name === 'NotFoundError' ? 'sumiu' : 'abrir', e.name === 'NotFoundError' ? '' : falha(e)); return; }
+  telaLogin();
 })();
 }

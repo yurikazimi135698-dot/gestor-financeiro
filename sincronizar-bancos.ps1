@@ -1,4 +1,5 @@
 # Gestor financeiro: traz as movimentacoes dos seus bancos pelo Pluggy Passport (Open Finance, somente leitura).
+# Cada usuario do Gestor tem as proprias chaves e a propria pasta.
 # As chaves ficam criptografadas neste usuario do Windows, em %LOCALAPPDATA%\GestorFinanceiro. Nunca vao para o GitHub.
 param([switch]$Configurar)
 $ErrorActionPreference = 'Stop'
@@ -8,7 +9,25 @@ $api = 'https://api.pluggy.ai'
 $pasta = $PSScriptRoot
 $base = [Environment]::GetFolderPath('LocalApplicationData')
 $dirCfg = Join-Path $base 'GestorFinanceiro'
-$arqCfg = Join-Path $dirCfg 'bancos.xml'
+
+# usuarios criados no Gestor; sem nenhum, usa a pasta principal
+function Usuarios {
+    $arq = Join-Path $pasta 'usuarios.json'
+    if (-not (Test-Path $arq)) { return }
+    foreach ($u in @(([IO.File]::ReadAllText($arq, [Text.Encoding]::UTF8) | ConvertFrom-Json).usuarios)) {
+        if ($u -and [string]$u.id -cmatch '^u-[a-z0-9-]{1,40}$') { [pscustomobject]@{ Id = [string]$u.id; Nome = [string]$u.nome; Legado = [bool]$u.legado } }
+    }
+}
+function ArqCfg($u) { if (-not $u -or $u.Legado) { Join-Path $dirCfg 'bancos.xml' } else { Join-Path $dirCfg "bancos-$($u.Id).xml" } }
+function Destino($u) { if ($u) { Join-Path (Join-Path (Join-Path $pasta 'usuarios') $u.Id) 'extratos' } else { Join-Path $pasta 'extratos' } }
+function Escolher($us) {
+    if ($us.Count -eq 1) { return $us[0] }
+    Write-Host ''
+    for ($i = 0; $i -lt $us.Count; $i++) { Write-Host ("  {0} = {1}" -f ($i + 1), $us[$i].Nome) }
+    $r = (Read-Host 'Numero do usuario').Trim(); $n = 0
+    if (-not [int]::TryParse($r, [ref]$n) -or $n -lt 1 -or $n -gt $us.Count) { throw 'Numero invalido.' }
+    return $us[$n - 1]
+}
 
 function Texto([Security.SecureString]$s) { (New-Object Net.NetworkCredential('', $s)).Password }
 
@@ -36,9 +55,9 @@ function Hora($d) {
     return [DateTimeOffset]::Parse($s, [Globalization.CultureInfo]::InvariantCulture).ToOffset([TimeSpan]::FromHours(-3)).ToString('yyyy-MM-ddTHH:mm')
 }
 
-function Configurar {
+function Configurar([string]$arqCfg, [string]$quem) {
     Write-Host ''
-    Write-Host 'Configurar os bancos (so na primeira vez)' -ForegroundColor Magenta
+    Write-Host "Configurar bancos $quem" -ForegroundColor Magenta
     Write-Host '1. Entre em https://passport.pluggy.ai e conecte seus bancos na aba Carteira.'
     Write-Host '2. Em "Acesso via API", crie o acesso e marque os bancos.'
     Write-Host '3. Copie de la o Client ID, o Client Secret e o itemId de cada banco.'
@@ -53,10 +72,7 @@ function Configurar {
     Write-Host 'Chaves guardadas com criptografia neste computador.' -ForegroundColor Green
 }
 
-try {
-    Write-Host ''
-    Write-Host 'Gestor financeiro - sincronizar bancos' -ForegroundColor Magenta
-    if ($Configurar -or -not (Test-Path $arqCfg)) { Configurar }
+function Sincronizar([string]$arqCfg, [string]$dir) {
     $cfg = Import-Clixml -Path $arqCfg
 
     Write-Host 'Entrando...'
@@ -144,15 +160,35 @@ try {
     }
     if ($contas.Count -eq 0) { throw 'Nenhuma conta encontrada. Confira no Passport se a autorizacao do banco ainda vale.' }
 
-    $dir = Join-Path $pasta 'extratos'
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $txt = [pscustomobject]@{ formato = 1; geradoEm = (Get-Date).ToString('s'); contas = @($contas) } | ConvertTo-Json -Depth 6 -Compress
     $tmp = Join-Path $dir 'bancos.tmp'
     [IO.File]::WriteAllText($tmp, $txt, (New-Object Text.UTF8Encoding($false)))
     Move-Item -Path $tmp -Destination (Join-Path $dir 'bancos.json') -Force
-    Write-Host ''
     Write-Host "Pronto! $total movimentacoes lidas." -ForegroundColor Green
     if ($falhas) { Write-Host 'Os bancos que falharam ficaram de fora desta vez.' -ForegroundColor Yellow }
+}
+
+try {
+    Write-Host ''
+    Write-Host 'Gestor financeiro - sincronizar bancos' -ForegroundColor Magenta
+    $us = @(Usuarios)
+    if ($us.Count -eq 0) {
+        if ($Configurar -or -not (Test-Path (ArqCfg $null))) { Configurar (ArqCfg $null) '' }
+        Sincronizar (ArqCfg $null) (Destino $null)
+    } else {
+        $alvo = @($us | Where-Object { Test-Path (ArqCfg $_) })
+        if ($Configurar -or $alvo.Count -eq 0) { $u = Escolher $us; Configurar (ArqCfg $u) "- $($u.Nome)"; $alvo = @($u) }
+        $erros = 0
+        foreach ($u in $alvo) {
+            Write-Host ''
+            Write-Host $u.Nome -ForegroundColor Cyan
+            # o erro de um usuario nao impede os outros
+            try { Sincronizar (ArqCfg $u) (Destino $u) } catch { $erros++; Write-Host "  Erro: $($_.Exception.Message)" -ForegroundColor Red }
+        }
+        foreach ($u in $us) { if (-not (Test-Path (ArqCfg $u))) { Write-Host ''; Write-Host "$($u.Nome): bancos nao configurados (tecla C ao iniciar)" } }
+        if ($erros) { exit 1 }
+    }
 }
 catch {
     Write-Host ''
