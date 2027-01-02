@@ -57,6 +57,7 @@ x=ver(mk('2027-01-12',30000,N,[pgA,{id:'c4',data:'2027-01-11',valor:-40000,desc:
 // total da fatura fechada vindo do banco: igual às compras (bruto ou líquido) não muda nada; diferente, vale o do banco
 const pre={id:'c5',data:'2026-12-28',valor:-10000,desc:'Pagamento de fatura'};
 for(const t of [40000,30000]){x=ver(mk('2027-01-10',57000,N,[pgA,pre],{faturas:[{f:'2027-01',total:t}]}));A.equal(x.e.fechada,30000);A.equal(x.e.valor,17000)}
+A.deepEqual(x.g('2027-01').pagos.map(p=>p.valor),[10000]);A.equal(x.g('2027-01').compras-x.g('2027-01').jaPago,x.g('2027-01').falta);
 x=ver(mk('2027-01-10',63000,N,[pgA],{faturas:[{f:'2027-01',total:35500}]}));A.equal(x.e.fechada,35500);A.equal(x.e.valor,17500);
 console.log('espelho ok')}
 { // compras parceladas (valores inventados)
